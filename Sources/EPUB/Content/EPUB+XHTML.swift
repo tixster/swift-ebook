@@ -43,6 +43,48 @@ extension EPUB {
             }
         }
 
+        /// A text or element child in the XHTML body tree.
+        public enum BodyNode: Equatable, Sendable {
+            case text(String)
+            case element(BodyElement)
+        }
+
+        /// An element in the XHTML body tree, including elements in embedded namespaces.
+        public struct BodyElement: Equatable, Sendable {
+            public let localName: String
+            public let qualifiedName: String
+            public let namespace: String?
+            /// Attributes keyed by their qualified names.
+            public let attributes: [String: String]
+            /// Text and element children in document order, including whitespace.
+            public let children: [BodyNode]
+
+            fileprivate init(_ element: PublicationXML.Element) {
+                self.localName = element.localName
+                self.qualifiedName = element.qualifiedName
+                self.namespace = element.namespace
+                self.attributes = element.attributes
+                var children: [BodyNode] = []
+                var text = ""
+                for child in element.children {
+                    switch child {
+                    case let .text(value):
+                        text += value
+                    case let .element(element):
+                        if !text.isEmpty {
+                            children.append(.text(text))
+                            text = ""
+                        }
+                        children.append(.element(BodyElement(element)))
+                    case .markup:
+                        break
+                    }
+                }
+                if !text.isEmpty { children.append(.text(text)) }
+                self.children = children
+            }
+        }
+
         public struct Image: Equatable, Sendable {
             /// The original XHTML `src` reference, relative to the document's base URL.
             public let source: String
@@ -74,6 +116,8 @@ extension EPUB {
         public let blocks: [TextBlock]
         /// Headings, paragraphs, standalone images, lists and tables in document order.
         public let contentBlocks: [Block]
+        /// The parsed `body` element, including its attributes and nested text and elements.
+        public let body: BodyElement
         /// The complete XHTML document, including markup beyond the projection in `contentBlocks`.
         public let data: Data
 
@@ -111,6 +155,7 @@ extension EPUB {
                 }
             }
             self.blocks = containsStructures ? Self.textBlocks(in: body) : contentBlocks.compactMap(\.textBlock)
+            self.body = BodyElement(body)
             self.data = data
         }
 

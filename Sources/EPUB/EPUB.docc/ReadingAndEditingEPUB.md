@@ -26,8 +26,9 @@ func inspectEPUB(at url: URL) throws {
 ```
 
 `readingOrder` is the package spine. `xhtmlReadingOrder` gives the XHTML
-projection. For mixed XHTML, inspect `contentBlocks` for images, lists, and
-tables. Use `resource(for:from:)` to resolve a chapter image. Manifest
+projection. Inspect `contentBlocks` for images, lists, and tables. Use
+`XHTMLDocument.body` to traverse mixed text and elements with their attributes
+in document order. Use `resource(for:from:)` to resolve a chapter image. Manifest
 resources expose their media type, properties, and location. Remote
 resources are returned as references and stay unfetched. To select a
 different rootfile in a multi-package container, inspect `packagePaths`
@@ -116,10 +117,17 @@ through the editor.
 
 ## Resolve links and notes in context
 
-`tableOfContents()` returns nested navigation items. Use the manifest
-resource ID to parse the XHTML, then pass that ID when resolving an image
-or note link so the resolver can apply the originating document's base
-URL. `resourceData(id:)` reads local bytes on demand.
+`tableOfContents()` returns nested navigation items with their original
+`href`. For a local target, `target` exposes the archive path, the manifest
+resource when declared, and the decoded fragment. Use the manifest resource
+ID to parse the XHTML or read its bytes with `resourceData(id:)`. Pass the
+originating document's ID when resolving an image or note link so the resolver
+can apply its base URL.
+
+When an EPUB 3 book is opened in recovery mode, unreadable XHTML navigation
+can fall back to the NCX declared by `spine@toc`. Use
+`tableOfContentsWithDiagnostics()` to read the items, the source resource,
+and the recovery diagnostic together.
 
 Choose separate validation policies for links, fixed layout, and media
 overlays when opening a file. For example, an importer can check links

@@ -31,20 +31,13 @@ extension EBOOK {
         }
 
         let nativeNavigation = try book.tableOfContents()
-        let navigationPath: String?
-        if case let .archive(path)? = book.navigationDocument?.location {
-            navigationPath = path
-        } else {
-            navigationPath = nil
-        }
         var labels: [String: String] = [:]
         func navigationItem(_ item: EPUB.NavigationItem) -> NavigationItem {
             let target: String?
-            if let href = item.href, let navigationPath,
-                case let .local(path, fragment) = PublicationURL.linkDestination(href, relativeTo: navigationPath)
-            {
+            if let destination = item.target {
+                let path = destination.path
                 if labels[path] == nil { labels[path] = item.title }
-                target = PublicationURL.href(for: path) + (fragment.map(fragmentHref) ?? "")
+                target = PublicationURL.href(for: path) + (destination.fragment.map(fragmentHref) ?? "")
             } else {
                 target = item.href
             }

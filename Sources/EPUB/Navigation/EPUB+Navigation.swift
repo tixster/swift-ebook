@@ -1,9 +1,29 @@
 extension EPUB {
+    /// The contents hierarchy and the resource it was read from.
+    public struct TableOfContents: Equatable, Sendable {
+        public let items: [NavigationItem]
+        public let source: Resource
+        /// Issues detected while selecting the source, including recovery through an EPUB 3 NCX.
+        public let diagnostics: [Diagnostic]
+    }
+
     public struct NavigationItem: Equatable, Sendable {
         public let title: String
-        /// The original href, relative to the navigation document when it is not absolute.
+        /// The original href from the XHTML or NCX source.
         public let href: String?
+        /// The resolved local destination, when the entry has a local link that can be resolved.
+        public let target: NavigationTarget?
         public let children: [NavigationItem]
+    }
+
+    /// A local navigation destination. The fragment identifies a location within the resource.
+    public struct NavigationTarget: Equatable, Sendable {
+        /// The decoded, archive-relative path.
+        public let path: String
+        /// The manifest resource at this path, if declared.
+        public let resource: Resource?
+        /// The decoded fragment without the leading `#`, when present.
+        public let fragment: String?
     }
 
     public struct GuideReference: Equatable, Sendable {

@@ -42,6 +42,8 @@ extension EPUB {
             case missingResource
             /// The navigation document is missing.
             case missingNavigationDocument
+            /// The EPUB 3 table of contents was recovered from the NCX at the diagnostic's archive path.
+            case navigationFallbackToNCX
             /// The OPF package has no spine.
             case missingSpine
             /// A spine item does not resolve to a manifest resource.

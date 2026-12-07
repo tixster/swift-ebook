@@ -1,3 +1,4 @@
+import EBOOK
 import EBOOKCore
 import EPUB
 import Foundation
@@ -119,6 +120,98 @@ private let cover = """
     let reopened = try EPUB(contentsOf: url)
     #expect(reopened.title == "Новое название")
     #expect(try reopened.resourceData(id: "ch1") == Data(chapter.utf8))
+}
+
+@Test func recoversTheEPUB3TOCFromSpineNCXWhenTheXHTMLListIsWrapped() throws {
+    let wrappedNavigation =
+        navigation.replacingOccurrences(of: "</h1><ol>", with: "</h1><section><ol>")
+        .replacingOccurrences(of: "</ol></nav>", with: "</ol></section></nav>")
+    let ncx = """
+        <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1" xml:lang="ru">
+          <head>
+            <meta name="dtb:uid" content="urn:uuid:daa7abcd-a147-4be1-9fd0-e57098cbf325"/>
+            <meta name="dtb:depth" content="1"/><meta name="dtb:totalPageCount" content="0"/>
+            <meta name="dtb:maxPageNumber" content="0"/>
+          </head>
+          <docTitle><text>Оглавление</text></docTitle>
+          <navMap><navPoint id="first" playOrder="1"><navLabel><text>Из NCX</text></navLabel>
+            <content src="../../text/chapter.xhtml#start"/>
+          </navPoint></navMap>
+        </ncx>
+        """
+    let ncxPath = "OPS/legacy/navigation/contents.ncx"
+    let opf = package.replacingOccurrences(
+        of: "</manifest>",
+        with: """
+            <item id="ncx" href="legacy/navigation/contents.ncx" media-type="application/x-dtbncx+xml"/>
+            </manifest>
+            """
+    )
+    let opfWithSpineTOC = opf.replacingOccurrences(of: "<spine>", with: #"<spine toc="ncx">"#)
+    let data = try makeEPUB(opf: opfWithSpineTOC, navigationXHTML: wrappedNavigation, extras: [(ncxPath, ncx)])
+
+    let strict = try EPUB(data: data)
+    #expect(throws: EPUB.Failure.invalidNavigationDocument) { try strict.tableOfContents() }
+    let recovery = try EPUB(data: data, mode: .recovery)
+    let contents = try recovery.tableOfContentsWithDiagnostics()
+    #expect(recovery.navigationDocument?.id == "nav")
+    #expect(contents.source.id == "ncx")
+    #expect(contents.diagnostics.map(\.code) == [.navigationFallbackToNCX])
+    #expect(contents.diagnostics.map(\.context) == [ncxPath])
+    #expect(try recovery.tableOfContents() == contents.items)
+    let first = try #require(contents.items.first)
+    #expect(first.title == "Из NCX")
+    #expect(first.href == "../../text/chapter.xhtml#start")
+    #expect(first.target?.resource?.id == "ch1")
+    #expect(first.target?.fragment == "start")
+    #expect(try EBOOK(epub: recovery).navigation.first?.target == "OPS/text/chapter.xhtml#start")
+
+    let validData = try makeEPUB(opf: opfWithSpineTOC, extras: [(ncxPath, ncx)])
+    let valid = try EPUB(data: validData, mode: .recovery).tableOfContentsWithDiagnostics()
+    #expect(valid.source.id == "nav")
+    #expect(valid.diagnostics.isEmpty)
+    let unreferencedData = try makeEPUB(opf: opf, navigationXHTML: wrappedNavigation, extras: [(ncxPath, ncx)])
+    let unreferenced = try EPUB(data: unreferencedData, mode: .recovery)
+    #expect(throws: EPUB.Failure.invalidNavigationDocument) { try unreferenced.tableOfContents() }
+}
+
+@Test func resolvesRelativeTOCTargetsAndKeepsDistinctFragmentsForTheSameResource() throws {
+    let nav = """
+        <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+          <head><title>Contents</title><base href="toc/"/></head>
+          <body><nav epub:type="toc" id="toc"><ol>
+            <li><a href="../text/chapter.xhtml#start">Chapter</a></li>
+            <li><a href="../text/./chapter.xhtml#%65nd">End</a></li>
+            <li><a href="../text/chapter.xhtml">Whole chapter</a></li>
+            <li><a href="https://example.com/">External</a></li>
+          </ol></nav></body>
+        </html>
+        """
+    let chapterXHTML = chapter.replacingOccurrences(of: "<p>До ", with: #"<p id="end">До "#)
+    let book = try EPUB(data: makeEPUB(navigationXHTML: nav, chapterXHTML: chapterXHTML))
+    let items = try book.tableOfContents()
+    #expect(
+        items.map(\.href) == [
+            "../text/chapter.xhtml#start",
+            "../text/./chapter.xhtml#%65nd",
+            "../text/chapter.xhtml",
+            "https://example.com/",
+        ]
+    )
+    let chapterPath = "OPS/text/chapter.xhtml"
+    #expect(items.map { $0.target?.path } == [chapterPath, chapterPath, chapterPath, nil])
+    #expect(items.map { $0.target?.resource?.id } == ["ch1", "ch1", "ch1", nil])
+    #expect(items.map { $0.target?.fragment } == ["start", "end", nil, nil])
+
+    let sameDocumentNav =
+        nav.replacingOccurrences(of: #"<base href="toc/"/>"#, with: "")
+        .replacingOccurrences(of: "../text/", with: "text/")
+        .replacingOccurrences(of: "https://example.com/", with: "#toc")
+    let sameDocument = try EPUB(data: makeEPUB(navigationXHTML: sameDocumentNav, chapterXHTML: chapterXHTML))
+    let anchor = try #require(sameDocument.tableOfContents().last)
+    #expect(anchor.href == "#toc")
+    #expect(anchor.target?.resource?.id == "nav")
+    #expect(anchor.target?.fragment == "toc")
 }
 
 @Test func recoveryReportsMissingManifestFilesAndUnresolvedSpineEntries() throws {
@@ -249,13 +342,15 @@ private func makeNewEPUB3() throws -> EPUB {
 
 private func makeEPUB(
     opf: String = package,
+    navigationXHTML: String = navigation,
+    chapterXHTML: String = chapter,
     omit: Set<String> = [],
     extras: [(String, String)] = []
 ) throws -> Data {
     let entries =
         [
             ("mimetype", "application/epub+zip"), ("META-INF/container.xml", container), ("OPS/book.opf", opf),
-            ("OPS/nav.xhtml", navigation), ("OPS/text/chapter.xhtml", chapter),
+            ("OPS/nav.xhtml", navigationXHTML), ("OPS/text/chapter.xhtml", chapterXHTML),
             ("art/café.svg", cover), ("OPS/styles/main.css", "p { color: black; }"),
         ] + extras
     return try makeEPUBArchive(entries.filter { !omit.contains($0.0) }.map { ($0.0, Data($0.1.utf8)) })

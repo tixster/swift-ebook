@@ -58,19 +58,23 @@ enum EPUBPackageReader {
     ) -> EPUB.Resource? {
         switch version {
         case .epub2:
-            let toc = spine?.attributes["toc"]
-            if let toc, let resource = byID[toc], resource.mediaType == MediaType.ncx,
-                case .archive = resource.location
-            {
-                return resource
-            }
-            diagnostics.append(EPUB.Diagnostic(code: .missingNavigationDocument, context: toc ?? "spine/@toc"))
+            if let resource = ncxResource(in: spine, byID: byID) { return resource }
+            diagnostics.append(
+                EPUB.Diagnostic(code: .missingNavigationDocument, context: spine?.attributes["toc"] ?? "spine/@toc")
+            )
         case .epub3:
             let candidates = resources.filter { $0.properties.contains(EPUBManifestProperty.navigation) }
             if candidates.count == 1 { return candidates.first }
             diagnostics.append(EPUB.Diagnostic(code: .missingNavigationDocument, context: "manifest"))
         }
         return nil
+    }
+
+    static func ncxResource(in spine: PublicationXML.Element?, byID: [String: EPUB.Resource]) -> EPUB.Resource? {
+        guard let id = spine?.attributes["toc"], let resource = byID[id], resource.mediaType == MediaType.ncx,
+            case .archive = resource.location
+        else { return nil }
+        return resource
     }
 
     static func readSpine(

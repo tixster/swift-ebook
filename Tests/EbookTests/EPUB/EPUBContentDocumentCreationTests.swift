@@ -185,6 +185,47 @@ func buildsEPUBFromChaptersCoverAndResources(version: EPUB.Version) throws {
     )
 }
 
+@Test func exposesTheXHTMLBodyTreeWithoutChangingBlockProjections() throws {
+    let html = """
+        <html xmlns="http://www.w3.org/1999/xhtml"><head><title>Mixed content</title></head>
+        <body id="page"><div class="intro">Before &amp; around <span xml:lang="en"><em>italic</em></span> after<hr id="separator"/><p>Paragraph</p></div></body></html>
+        """
+    let document = try EPUB.XHTMLDocument(data: Data(html.utf8))
+    #expect(document.body.localName == "body")
+    #expect(document.body.namespace == "http://www.w3.org/1999/xhtml")
+    #expect(document.body.attributes == ["id": "page"])
+    try #require(document.body.children.count == 1)
+    guard case let .element(div) = document.body.children[0] else {
+        Issue.record("Expected a div in the body")
+        return
+    }
+    #expect(div.localName == "div")
+    #expect(div.attributes == ["class": "intro"])
+    try #require(div.children.count == 5)
+    #expect(div.children[0] == .text("Before & around "))
+    #expect(div.children[2] == .text(" after"))
+    guard case let .element(span) = div.children[1], case let .element(hr) = div.children[3],
+        case let .element(paragraph) = div.children[4], case let .element(em)? = span.children.first
+    else {
+        Issue.record("Expected a span with nested emphasis, a separator and a paragraph")
+        return
+    }
+    #expect(span.localName == "span")
+    #expect(span.attributes == ["xml:lang": "en"])
+    #expect(span.children.count == 1)
+    #expect(em.localName == "em")
+    #expect(em.children == [.text("italic")])
+    #expect(hr.localName == "hr")
+    #expect(hr.attributes == ["id": "separator"])
+    #expect(hr.children.isEmpty)
+    #expect(paragraph.localName == "p")
+    #expect(paragraph.children == [.text("Paragraph")])
+
+    let block = TextBlock(content: [.text("Paragraph")])
+    #expect(document.blocks == [block])
+    #expect(document.contentBlocks == [.text(block)])
+}
+
 @Test(arguments: [EPUB.Version.epub2, .epub3])
 func writesAnImageOnlyChapterAndPreservesItsPlaceInTheSpine(version: EPUB.Version) throws {
     var book = try makeBookWithImagePage(version: version)

@@ -19,15 +19,7 @@ public struct EPUB: Sendable {
     public let pageProgressionDirection: PageProgressionDirection?
     public let mediaOverlayMetadata: MediaOverlayMetadata
     public let navigationDocument: Resource?
-    package var legacyNavigationDocument: Resource? {
-        access.withLock { _ in
-            guard version == .epub3, let id = package.root.first("spine", in: Self.opf)?.attributes["toc"],
-                let resource = resourcesByID[id], resource.mediaType == MediaType.ncx,
-                case .archive = resource.location
-            else { return nil }
-            return resource
-        }
-    }
+    package let legacyNavigationDocument: Resource?
     public let diagnostics: [Diagnostic]
     public let packageCollections: [PackageCollection]
 
@@ -266,11 +258,39 @@ public struct EPUB: Sendable {
         return try EPUBManifestFallback.chain(from: resource, byID: resourcesByID)
     }
 
-    /// Reads the hierarchy of links from the EPUB 2 NCX or the EPUB 3 `toc` navigation section.
+    /// Reads the hierarchy of links using the reading mode selected when opening the EPUB.
     public func tableOfContents() throws -> [NavigationItem] {
+        try tableOfContentsWithDiagnostics().items
+    }
+
+    /// Reads the hierarchy of links together with its source resource and any recovery diagnostics.
+    /// In recovery mode, an EPUB 3 book can use the NCX declared by `spine@toc` when XHTML navigation is unusable.
+    public func tableOfContentsWithDiagnostics() throws -> TableOfContents {
         try access.withLock { _ in
-            let (_, root) = try navigationRoot()
-            return try EPUBNavigationReader.tableOfContents(in: root, version: version)
+            let resourcesByLocation = Dictionary(uniqueKeysWithValues: resources.map { ($0.location, $0) })
+            let primary = Result {
+                guard let navigationDocument else { throw Failure.invalidNavigationDocument }
+                let items = try navigationItems(
+                    in: navigationDocument,
+                    version: version,
+                    resources: resourcesByLocation
+                )
+                return TableOfContents(items: items, source: navigationDocument, diagnostics: [])
+            }
+            if case let .success(contents) = primary, !contents.items.isEmpty { return contents }
+            guard readingMode == .recovery, let legacyNavigationDocument,
+                case let .archive(path) = legacyNavigationDocument.location,
+                let items = try? navigationItems(
+                    in: legacyNavigationDocument,
+                    version: .epub2,
+                    resources: resourcesByLocation
+                )
+            else { return try primary.get() }
+            return TableOfContents(
+                items: items,
+                source: legacyNavigationDocument,
+                diagnostics: [Diagnostic(code: .navigationFallbackToNCX, context: path)]
+            )
         }
     }
 
@@ -420,8 +440,11 @@ public struct EPUB: Sendable {
         self.pageProgressionDirection = direction
         self.mediaOverlayMetadata = overlayMetadata
         self.navigationDocument = navigation
+        self.legacyNavigationDocument =
+            version == .epub3 ? EPUBPackageReader.ncxResource(in: spine, byID: manifest.byID) : nil
         self.diagnostics = diagnostics
         self.packageCollections = packageCollections
+        self.readingMode = mode
         self.protections = try Self.readProtections(in: source)
         if fixedLayoutValidation == .onOpen {
             let issues = fixedLayoutDiagnostics()
@@ -538,6 +561,7 @@ public struct EPUB: Sendable {
     private var access: AdaptiveLock<Void> { storage.access }
     private var archive: EPUBArchive { storage.archive }
     private var package: PublicationXML { storage.package }
+    private let readingMode: ReadingMode
     private let resourcesByID: [String: Resource]
     private let protections: [String: ResourceProtection]
 
@@ -550,7 +574,7 @@ public struct EPUB: Sendable {
         var cachedLinkDiagnostics: [LinkDiagnostic]?
         var cachedFixedLayoutDiagnostics: [Diagnostic]?
         var cachedMediaOverlayDiagnostics: [Diagnostic]?
-        var cachedNavigationRoot: PublicationXML.Element?
+        var cachedNavigationRoots: [String: PublicationXML.Element] = [:]
 
         init(archive: EPUBArchive, package: PublicationXML) {
             self.access = AdaptiveLock(())
@@ -566,7 +590,7 @@ public struct EPUB: Sendable {
             cachedLinkDiagnostics = source.cachedLinkDiagnostics
             cachedFixedLayoutDiagnostics = source.cachedFixedLayoutDiagnostics
             cachedMediaOverlayDiagnostics = source.cachedMediaOverlayDiagnostics
-            cachedNavigationRoot = source.cachedNavigationRoot
+            cachedNavigationRoots = source.cachedNavigationRoots
         }
     }
 
@@ -787,13 +811,33 @@ extension EPUB {
         return paths
     }
 
-    private func navigationRoot() throws -> (String, PublicationXML.Element) {
-        guard let navigationDocument else { throw Failure.invalidNavigationDocument }
-        let path = try resourcePath(for: navigationDocument)
+    private func navigationItems(
+        in resource: Resource,
+        version: Version,
+        resources: [Resource.Location: Resource]
+    ) throws -> [NavigationItem] {
+        let (path, root) = try navigationRoot(for: resource)
+        let base: EPUBArchive.LinkDestination =
+            if version == .epub3, let href = XHTMLTextMarkup.baseHref(in: root) {
+                EPUBArchive.linkDestination(href, relativeTo: path, allowDirectory: true)
+            } else {
+                .local(path: path, fragment: nil)
+            }
+        return try EPUBNavigationReader.tableOfContents(in: root, version: version) { href in
+            guard case let .local(basePath, _) = base,
+                case let .local(path, fragment) = EPUBArchive.linkDestination(href, relativeTo: basePath)
+            else { return nil }
+            return NavigationTarget(path: path, resource: resources[.archive(path: path)], fragment: fragment)
+        }
+    }
+
+    private func navigationRoot(for resource: Resource? = nil) throws -> (String, PublicationXML.Element) {
+        guard let resource = resource ?? navigationDocument else { throw Failure.invalidNavigationDocument }
+        let path = try resourcePath(for: resource)
         guard protections[path] == nil else { throw Failure.encryptedResource(path) }
-        if let root = storage.cachedNavigationRoot { return (path, root) }
+        if let root = storage.cachedNavigationRoots[path] { return (path, root) }
         let root = try archive.xml(path).root
-        storage.cachedNavigationRoot = root
+        storage.cachedNavigationRoots[path] = root
         return (path, root)
     }
 
