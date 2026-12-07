@@ -90,6 +90,9 @@ public struct FB2: Sendable {
     }
 
     /// Finds a section in the main or a secondary body by its XML ID, without the leading `#`.
+    ///
+    /// - Parameters:
+    ///   - id: Identifier used to address this item.
     public func textSection(id: String) -> TextSection? {
         access.withLock { _ in
             func find(in container: PublicationXML.Element, at location: SectionLocation) -> TextSection? {
@@ -108,6 +111,9 @@ public struct FB2: Sendable {
     }
 
     /// Resolves a local note reference to its formatted content and return links.
+    ///
+    /// - Parameters:
+    ///   - reference: Note reference to resolve.
     public func resolveNote(_ reference: RichText.Inline) throws -> ResolvedNote {
         try access.withLock { _ in
             guard reference.kind == .link, let href = reference.href, !href.isEmpty else {
@@ -122,6 +128,9 @@ public struct FB2: Sendable {
     }
 
     /// Returns the decoded bytes for an embedded `binary` element's ID.
+    ///
+    /// - Parameters:
+    ///   - id: Identifier used to address this item.
     public func resourceData(id: String) throws -> Data {
         try access.withLock { _ in
             guard let binary = binaries[Array(id.utf8)] else { throw Failure.unknownResource(id) }
@@ -131,6 +140,9 @@ public struct FB2: Sendable {
     }
 
     /// Returns an embedded resource with its MIME type and decoded contents.
+    ///
+    /// - Parameters:
+    ///   - id: Identifier used to address this item.
     public func attachment(id: String) throws -> Attachment {
         try access.withLock { _ in
             guard let binary = binaries[Array(id.utf8)] else { throw Failure.unknownResource(id) }
@@ -144,6 +156,9 @@ public struct FB2: Sendable {
     }
 
     /// Changes the existing `book-title`, preserving attributes such as `xml:lang`.
+    ///
+    /// - Parameters:
+    ///   - title: Title of the publication or content item.
     public mutating func replaceTitle(with title: String) throws {
         ensureUniqueStorage()
         try access.withLock { _ in
@@ -152,16 +167,31 @@ public struct FB2: Sendable {
     }
 
     /// Replaces a poem at a zero-based index in `TextSection.blocks`.
+    ///
+    /// - Parameters:
+    ///   - section: FictionBook section to add or location of the containing section.
+    ///   - index: Zero-based position in the relevant ordered collection.
+    ///   - poem: Poem to place at the selected location.
     public mutating func replacePoem(in section: SectionLocation, at index: Int, with poem: Poem) throws {
         try replaceBlock(.poem(poem), tag: "poem", in: section, at: index)
     }
 
     /// Replaces a citation at a zero-based index in `TextSection.blocks`.
+    ///
+    /// - Parameters:
+    ///   - section: FictionBook section to add or location of the containing section.
+    ///   - index: Zero-based position in the relevant ordered collection.
+    ///   - citation: Citation to place at the selected location.
     public mutating func replaceCitation(in section: SectionLocation, at index: Int, with citation: Citation) throws {
         try replaceBlock(.citation(citation), tag: "cite", in: section, at: index)
     }
 
     /// Replaces a table at a zero-based index in `TextSection.blocks`.
+    ///
+    /// - Parameters:
+    ///   - section: FictionBook section to add or location of the containing section.
+    ///   - index: Zero-based position in the relevant ordered collection.
+    ///   - table: Table to place at the selected location.
     public mutating func replaceTable(in section: SectionLocation, at index: Int, with table: Table) throws {
         try replaceBlock(.table(table), tag: "table", in: section, at: index)
     }

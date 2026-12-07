@@ -15,6 +15,34 @@ enum EPUBFixedLayoutMarkup {
         return .svg(try viewBox(in: root))
     }
 
+    static func viewportContent(_ viewport: EPUB.XHTMLViewport) throws -> String {
+        let width = try viewportValue(viewport.width, keyword: "device-width")
+        let height = try viewportValue(viewport.height, keyword: "device-height")
+        return "width=\(width),height=\(height)"
+    }
+
+    private static func viewportValue(_ dimension: Dimension, keyword: String) throws -> String {
+        switch dimension {
+        case .device:
+            return keyword
+        case .pixels(let pixels):
+            guard pixels.isFinite, pixels > 0 else { throw Problem.invalidDimensions }
+            let value = String(pixels)
+            guard value.contains("e") else { return value }
+
+            // The viewport syntax uses decimal numbers without scientific notation.
+            let formatter = NumberFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.usesGroupingSeparator = false
+            formatter.usesSignificantDigits = true
+            formatter.maximumSignificantDigits = 17
+            guard let decimal = formatter.string(from: NSNumber(value: pixels)), Double(decimal) == pixels else {
+                throw Problem.invalidDimensions
+            }
+            return decimal
+        }
+    }
+
     private static func viewport(in root: Element) throws -> EPUB.XHTMLViewport {
         let namespace = XHTMLTextMarkup.namespace
         guard root.matches("html", in: namespace) else { throw Problem.invalidDimensions }

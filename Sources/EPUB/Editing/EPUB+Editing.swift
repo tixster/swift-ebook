@@ -21,14 +21,23 @@ extension EPUB {
     }
 
     public final class Editor {
+        /// Errors the operation can report.
         public enum Failure: Error, Equatable {
+            /// A required element is absent.
             case missingElement(String)
+            /// The index is out of range for the metadata entries.
             case invalidMetadataIndex(Int)
+            /// The index is out of range for the spine.
             case invalidSpineIndex(Int)
+            /// The identifier does not match a spine item.
             case unknownSpineItem(String)
+            /// The content document is missing or is not editable as XHTML.
             case unknownContentDocument(String)
+            /// The resource is protected and cannot be modified by the editor.
             case protectedResource(String)
+            /// Other references prevent the resource from being removed.
             case sharedResource(String)
+            /// Changing the identifier would affect resource decryption or font deobfuscation.
             case identifierUsedForEncryption
         }
 
@@ -77,6 +86,8 @@ extension EPUB {
             }
         }
 
+        /// - Parameters:
+        ///   - entry: Metadata entry to insert or use as a replacement.
         @discardableResult
         public func addMetadata(_ entry: MetadataEntry) throws -> Self {
             let parent = try metadataParent(for: entry)
@@ -85,6 +96,10 @@ extension EPUB {
         }
 
         /// Replaces the entry at the current index in `metadataEntries`.
+        ///
+        /// - Parameters:
+        ///   - index: Zero-based position in the relevant ordered collection.
+        ///   - entry: Metadata entry to insert or use as a replacement.
         @discardableResult
         public func replaceMetadata(at index: Int, with entry: MetadataEntry) throws -> Self {
             let (parent, original) = try metadataLocation(at: index)
@@ -99,6 +114,9 @@ extension EPUB {
             return self
         }
 
+        /// - Parameters:
+        ///   - index: Zero-based position in the relevant ordered collection.
+        ///   - change: Closure that edits the selected metadata entry.
         @discardableResult
         public func editMetadata(
             at index: Int,
@@ -111,6 +129,8 @@ extension EPUB {
             return self
         }
 
+        /// - Parameters:
+        ///   - index: Zero-based position in the relevant ordered collection.
         @discardableResult
         public func removeMetadata(at index: Int) throws -> Self {
             let (parent, entry) = try metadataLocation(at: index)
@@ -119,27 +139,39 @@ extension EPUB {
         }
 
         /// Updates the primary title and retains its attributes and refinements.
+        ///
+        /// - Parameters:
+        ///   - title: Title of the publication or content item.
         @discardableResult
         public func setTitle(_ title: String) throws -> Self {
             try setPrimaryValue(.title, to: title)
         }
 
+        /// - Parameters:
+        ///   - language: Language tag for the publication or content.
         @discardableResult
         public func setLanguage(_ language: LanguageTag) throws -> Self {
             try setLanguage(language.rawValue)
         }
 
+        /// - Parameters:
+        ///   - identifier: Publication identifier to store in the package or document metadata.
         @discardableResult
         public func setIdentifier(_ identifier: PublicationIdentifier) throws -> Self {
             try setIdentifier(identifier.rawValue)
         }
 
+        /// - Parameters:
+        ///   - language: Language tag for the publication or content.
         @discardableResult
         public func setLanguage(_ language: String) throws -> Self {
             try setPrimaryValue(.language, to: language)
         }
 
         /// Updates the identifier referenced by the OPF's unique-identifier attribute.
+        ///
+        /// - Parameters:
+        ///   - identifier: Publication identifier to store in the package or document metadata.
         @discardableResult
         public func setIdentifier(_ identifier: String) throws -> Self {
             try Self.requireValue(identifier, field: "identifier")
@@ -154,6 +186,8 @@ extension EPUB {
             return self
         }
 
+        /// - Parameters:
+        ///   - prefixes: Vocabulary prefixes and their namespace URIs.
         @discardableResult
         public func setMetadataPrefixes(_ prefixes: String?) throws -> Self {
             guard version == .epub3 || prefixes == nil else { throw CreationError.invalidMetadata("prefix") }
@@ -162,6 +196,11 @@ extension EPUB {
         }
 
         /// Inserts an authored XHTML content document. The optional index is among local XHTML spine entries.
+        ///
+        /// - Parameters:
+        ///   - content: Content to store, in document order when supplied as an array.
+        ///   - index: Zero-based position in the relevant ordered collection.
+        ///   - stylesheets: Stylesheets to attach or link to the generated content.
         @discardableResult
         public func insertContentDocument(
             _ content: XHTMLContentDocument,
@@ -178,6 +217,13 @@ extension EPUB {
         }
 
         /// Inserts a complete XHTML document alongside the selected OPF.
+        ///
+        /// - Parameters:
+        ///   - id: Identifier used to address this item.
+        ///   - navigationLabel: Table of contents label. The document title is used when omitted.
+        ///   - document: XHTML document to add, insert, or use as a replacement.
+        ///   - isLinear: Whether the document belongs to the main reading order.
+        ///   - index: Zero-based position in the relevant ordered collection.
         @discardableResult
         public func insertXHTML(
             id: String,
@@ -224,6 +270,10 @@ extension EPUB {
         }
 
         /// Replaces the XHTML, reading linearity and TOC label while retaining the document's manifest ID and path.
+        ///
+        /// - Parameters:
+        ///   - content: Content to store, in document order when supplied as an array.
+        ///   - stylesheets: Stylesheets to attach or link to the generated content.
         @discardableResult
         public func replaceContentDocument(
             with content: XHTMLContentDocument,
@@ -236,6 +286,10 @@ extension EPUB {
         }
 
         /// Replaces the complete XHTML at its existing path, retaining its OPF and TOC entries.
+        ///
+        /// - Parameters:
+        ///   - id: Identifier used to address this item.
+        ///   - document: XHTML document to add, insert, or use as a replacement.
         @discardableResult
         public func replaceXHTML(id: String, with document: XHTMLDocument) throws -> Self {
             _ = try contentDocumentPath(id)
@@ -243,6 +297,10 @@ extension EPUB {
         }
 
         /// Replaces the bytes of a local manifest resource while retaining its path and manifest attributes.
+        ///
+        /// - Parameters:
+        ///   - id: Identifier used to address this item.
+        ///   - data: Bytes of the publication or resource being read or stored.
         @discardableResult
         public func replaceResourceData(id: String, with data: Data) throws -> Self {
             guard let item = manifest?.all("item", in: Self.opf).first(where: { $0.matchesID(id) }),
@@ -255,6 +313,10 @@ extension EPUB {
         }
 
         /// Renames the document's whole-document TOC labels. Fragment labels and XHTML are retained.
+        ///
+        /// - Parameters:
+        ///   - id: Identifier used to address this item.
+        ///   - title: Title of the publication or content item.
         @discardableResult
         public func setNavigationLabel(id: String, to title: String) throws -> Self {
             try Self.requireValue(title, field: "document title")
@@ -262,6 +324,9 @@ extension EPUB {
             return self
         }
 
+        /// - Parameters:
+        ///   - id: Identifier used to address this item.
+        ///   - isLinear: Whether the document belongs to the main reading order.
         @discardableResult
         public func setSpineItemLinearity(id: String, isLinear: Bool) throws -> Self {
             let matches = spineItems.filter { $0.attributes["idref"] == id }
@@ -273,6 +338,10 @@ extension EPUB {
         }
 
         /// Moves a spine entry to a new index in the reading order. The navigation document is independent.
+        ///
+        /// - Parameters:
+        ///   - source: Zero-based index of the spine item to move.
+        ///   - destination: Zero-based destination index in the spine.
         @discardableResult
         public func moveSpineItem(from source: Int, to destination: Int) throws -> Self {
             guard let spine else { throw Failure.missingElement("spine") }
@@ -287,6 +356,9 @@ extension EPUB {
         }
 
         /// Removes the document and its navigation references. Other references must be repaired within the batch.
+        ///
+        /// - Parameters:
+        ///   - id: Identifier used to address this item.
         @discardableResult
         public func removeContentDocument(id: String) throws -> Self {
             let path = try contentDocumentPath(id)

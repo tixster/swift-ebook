@@ -2,8 +2,32 @@
 public struct PublicationMetadata: Equatable, Sendable {
     /// Bibliographic fields use Dublin Core names and can have more than one value.
     public enum Field: String, CaseIterable, Sendable {
-        case title, language, identifier, subject, description, publisher, date
-        case type, format, source, relation, coverage, rights
+        /// The name of the publication.
+        case title
+        /// The language of the resource.
+        case language
+        /// An identifier for the resource.
+        case identifier
+        /// A topic or classification describing the resource.
+        case subject
+        /// A description of the resource.
+        case description
+        /// The person or organization that published the resource.
+        case publisher
+        /// A date associated with the resource.
+        case date
+        /// The nature or genre of the resource.
+        case type
+        /// The file format or physical medium of the resource.
+        case format
+        /// A resource from which this resource was derived.
+        case source
+        /// A related resource.
+        case relation
+        /// The geographic, temporal, or jurisdictional scope of the resource.
+        case coverage
+        /// Information about rights in the resource.
+        case rights
     }
 
     public var fields: [Field: [String]]
@@ -14,6 +38,13 @@ public struct PublicationMetadata: Equatable, Sendable {
     /// Declared namespaces for qualified metadata terms.
     public var vocabularies: [String: String] = [:]
 
+    /// Creates a `PublicationMetadata` value.
+    ///
+    /// - Parameters:
+    ///   - title: Title of the publication or content item.
+    ///   - authors: Publication or section authors in display order.
+    ///   - language: Language tag for the publication or content.
+    ///   - identifier: Primary publication identifier.
     public init(
         title: String? = nil,
         authors: [String] = [],
@@ -28,6 +59,13 @@ public struct PublicationMetadata: Equatable, Sendable {
         )
     }
 
+    /// Creates a `PublicationMetadata` value.
+    ///
+    /// - Parameters:
+    ///   - title: Title of the publication or content item.
+    ///   - authors: Publication or section authors in display order.
+    ///   - language: Language tag for the publication or content.
+    ///   - identifier: Primary publication identifier.
     public init(
         title: String? = nil,
         authors: [String] = [],
@@ -43,10 +81,18 @@ public struct PublicationMetadata: Equatable, Sendable {
         series = []
     }
 
+    /// Creates a `PublicationMetadata` value.
+    ///
+    /// - Parameters:
+    ///   - title: Title of the publication or content item.
+    ///   - authors: Publication or section authors in display order.
+    ///   - identifier: Primary publication identifier.
     public init(title: String? = nil, authors: [String] = [], identifier: PublicationIdentifier) {
         self.init(title: title, authors: authors, identifier: identifier.rawValue)
     }
 
+    /// - Parameters:
+    ///   - field: Dublin Core field to look up or write.
     public subscript(field: Field) -> [String] {
         get { fields[field] ?? [] }
         set { fields[field] = newValue.isEmpty ? nil : newValue }
@@ -116,6 +162,13 @@ public struct PublicationMetadata: Equatable, Sendable {
             public var last: String?
             public var nickname: String?
 
+            /// Creates a `Name` value.
+            ///
+            /// - Parameters:
+            ///   - first: Given name of the contributor.
+            ///   - middle: Middle name of the contributor.
+            ///   - last: Family name of the contributor.
+            ///   - nickname: Nickname or pen name.
             public init(first: String? = nil, middle: String? = nil, last: String? = nil, nickname: String? = nil) {
                 self.first = first
                 self.middle = middle
@@ -137,6 +190,15 @@ public struct PublicationMetadata: Equatable, Sendable {
         public var language: String?
         public var nameComponents: Name?
 
+        /// Creates a `Contributor` value.
+        ///
+        /// - Parameters:
+        ///   - name: Name of the element, metadata term, or contributor.
+        ///   - roles: Vocabulary terms describing the contributor, landmark, or collection roles.
+        ///   - isCreator: Whether the contributor is recorded as a creator.
+        ///   - fileAs: Name form to use for sorting.
+        ///   - language: Language tag for the publication or content.
+        ///   - nameComponents: Structured parts of the contributor’s name.
         public init(
             name: String,
             roles: [Role] = [.author],
@@ -159,6 +221,12 @@ public struct PublicationMetadata: Equatable, Sendable {
         public var position: String?
         public var children: [Series]
 
+        /// Creates a `Series` value.
+        ///
+        /// - Parameters:
+        ///   - name: Name of the element, metadata term, or contributor.
+        ///   - position: Position of the publication within the collection.
+        ///   - children: Nested elements or entries in document order.
         public init(name: String, position: String? = nil, children: [Series] = []) {
             self.name = name
             self.position = position
@@ -167,13 +235,28 @@ public struct PublicationMetadata: Equatable, Sendable {
     }
 
     public struct MetadataEntry: Equatable, Sendable {
-        public enum Kind: Sendable { case custom, property, link }
+        /// Identifies the type of `PublicationMetadata.MetadataEntry`.
+        public enum Kind: Sendable {
+            /// A format-specific metadata field without a standard property or link representation.
+            case custom
+            /// A metadata property identified by a vocabulary term.
+            case property
+            /// A metadata link to another resource.
+            case link
+        }
 
         public var kind: Kind
         public var name: String
         public var value: String
         public var attributes: [String: String]
 
+        /// Creates a `MetadataEntry` value.
+        ///
+        /// - Parameters:
+        ///   - name: Name of the element, metadata term, or contributor.
+        ///   - value: Value to encode or store.
+        ///   - kind: Variant controlling how the element or metadata is represented.
+        ///   - attributes: Attributes to write on the element, keyed by qualified name.
         public init(_ name: String, value: String, kind: Kind = .custom, attributes: [String: String] = [:]) {
             self.name = name
             self.value = value
@@ -188,7 +271,15 @@ extension PublicationMetadata.Contributor {
     public struct Role: RawRepresentable, Hashable, Sendable, ExpressibleByStringLiteral {
         public let rawValue: String
 
+        /// Creates a `Role` value.
+        ///
+        /// - Parameters:
+        ///   - rawValue: Serialized value to represent.
         public init(rawValue: String) { self.rawValue = rawValue }
+        /// Creates a `Role` value.
+        ///
+        /// - Parameters:
+        ///   - value: Value to encode or store.
         public init(stringLiteral value: String) { self.init(rawValue: value) }
 
         public static let author: Self = "aut"

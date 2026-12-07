@@ -6,6 +6,13 @@ extension EPUB {
         /// Vocabulary declarations from the XHTML document's `epub:prefix` attribute.
         public let prefixes: String?
 
+        /// Creates a `Landmarks` value.
+        ///
+        /// - Parameters:
+        ///   - title: Title of the publication or content item.
+        ///   - entries: Entries belonging to this container, in publication order.
+        ///   - isHidden: Whether the landmarks navigation is hidden in the visible document.
+        ///   - prefixes: Vocabulary prefixes and their namespace URIs.
         public init(title: String? = nil, entries: [Landmark], isHidden: Bool = false, prefixes: String? = nil) {
             self.title = title
             self.entries = entries
@@ -26,6 +33,10 @@ extension EPUB {
             public static let index = Self(rawValue: "index")
 
             public let rawValue: String
+            /// Creates a `Role` value.
+            ///
+            /// - Parameters:
+            ///   - rawValue: Serialized value to represent.
             public init(rawValue: String) { self.rawValue = rawValue }
         }
 
@@ -35,6 +46,13 @@ extension EPUB {
         public let roles: [Role]
         public let children: [Landmark]
 
+        /// Creates a `Landmark` value.
+        ///
+        /// - Parameters:
+        ///   - label: Human-readable label displayed for the entry.
+        ///   - href: Link target, resolved relative to the containing document when relative.
+        ///   - roles: Vocabulary terms describing the contributor, landmark, or collection roles.
+        ///   - children: Nested elements or entries in document order.
         public init(label: String, href: String?, roles: [Role] = [], children: [Landmark] = []) {
             self.label = label
             self.href = href

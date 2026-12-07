@@ -15,14 +15,25 @@ extension EPUB {
         public var blocks: [TextBlock] { contentBlocks.compactMap(\.textBlock) }
         public let contentBlocks: [XHTMLDocument.Block]
         public let isLinear: Bool
+        public let viewport: XHTMLViewport?
         fileprivate let includeTitleHeading: Bool
 
+        /// Creates a `XHTMLContentDocument` value.
+        ///
+        /// - Parameters:
+        ///   - id: XML ID used to derive the generated XHTML path.
+        ///   - title: Title of the publication or content item.
+        ///   - blocks: Text blocks in order. A heading is generated from the title when the first block is not a heading.
+        ///   - isLinear: Whether the document belongs to the main reading order.
+        ///   - navigationLabel: Table of contents label. The document title is used when omitted.
+        ///   - viewport: Dimensions to write to the XHTML viewport metadata. Passing nil omits that metadata.
         public init(
             id: String,
             title: String,
             blocks: [TextBlock],
             isLinear: Bool = true,
-            navigationLabel: String? = nil
+            navigationLabel: String? = nil,
+            viewport: XHTMLViewport? = nil
         ) {
             self.init(
                 id: id,
@@ -30,25 +41,37 @@ extension EPUB {
                 contentBlocks: blocks.map(XHTMLDocument.Block.text),
                 isLinear: isLinear,
                 includeTitleHeading: true,
-                navigationLabel: navigationLabel
+                navigationLabel: navigationLabel,
+                viewport: viewport
             )
         }
 
         /// Uses the supplied blocks as the visible document content.
         /// Set `includeTitleHeading` to generate a heading when the first block is not a heading.
+        ///
+        /// - Parameters:
+        ///   - id: XML ID used to derive the generated XHTML path.
+        ///   - title: Title of the publication or content item.
+        ///   - contentBlocks: Structured XHTML blocks in reading order.
+        ///   - isLinear: Whether the document belongs to the main reading order.
+        ///   - includeTitleHeading: Whether to insert a heading from the title when the first block is not a heading.
+        ///   - navigationLabel: Table of contents label. The document title is used when omitted.
+        ///   - viewport: Dimensions to write to the XHTML viewport metadata. Passing nil omits that metadata.
         public init(
             id: String,
             title: String,
             contentBlocks: [XHTMLDocument.Block],
             isLinear: Bool = true,
             includeTitleHeading: Bool = false,
-            navigationLabel: String? = nil
+            navigationLabel: String? = nil,
+            viewport: XHTMLViewport? = nil
         ) {
             self.id = id
             self.title = title
             self.navigationLabel = navigationLabel ?? title
             self.contentBlocks = contentBlocks
             self.isLinear = isLinear
+            self.viewport = viewport
             self.includeTitleHeading = includeTitleHeading
         }
 
@@ -68,6 +91,13 @@ extension EPUB {
         public let data: Data
         public let alternativeText: String?
 
+        /// Creates a `Cover` value.
+        ///
+        /// - Parameters:
+        ///   - path: File or resource path, relative to the publication root where applicable.
+        ///   - mediaType: MIME type of the content or resource.
+        ///   - data: Bytes of the publication or resource being read or stored.
+        ///   - alternativeText: Text to use as an accessible alternative to the image.
         public init(path: String, mediaType: PublicationMediaType, data: Data, alternativeText: String? = nil) {
             self.init(
                 path: path,
@@ -77,6 +107,13 @@ extension EPUB {
             )
         }
 
+        /// Creates a `Cover` value.
+        ///
+        /// - Parameters:
+        ///   - path: File or resource path, relative to the publication root where applicable.
+        ///   - mediaType: MIME type of the content or resource.
+        ///   - data: Bytes of the publication or resource being read or stored.
+        ///   - alternativeText: Text to use as an accessible alternative to the image.
         public init(path: String, mediaType: String, data: Data, alternativeText: String? = nil) {
             self.path = path
             self.mediaType = mediaType
@@ -90,6 +127,31 @@ extension EPUB {
     /// XHTML content and cover documents are generated in the archive root. Links to images and stylesheets are
     /// relative to that root. Pass stylesheets and illustrations as `assets`. `contentsTitle` labels the
     /// EPUB 3 navigation document.
+    ///
+    /// - Parameters:
+    ///   - version: Format version to use.
+    ///   - title: Title of the publication or content item.
+    ///   - language: Primary BCP 47 language tag for the publication.
+    ///   - authors: Publication or section authors in display order.
+    ///   - contentDocuments: Documents to generate in spine order. Include at least one linear document.
+    ///   - cover: Cover image to embed, or nil to omit it.
+    ///   - assets: Prepared resources to include in the EPUB manifest.
+    ///   - stylesheets: Stylesheets to attach or link to the generated content.
+    ///   - contentsTitle: Title of the generated EPUB 3 navigation document.
+    ///   - notesTitle: Title to use for generated notes content.
+    ///   - identifier: Publication identifier to store in the package or document metadata.
+    ///   - modifiedAt: Modification timestamp to record in the EPUB package.
+    ///   - mediaOverlays: Media overlays that synchronize audio with publication text.
+    ///   - mediaOverlayMetadata: Playback metadata for the publication’s media overlays.
+    ///   - pageList: Navigation entries that map printed page labels to content.
+    ///   - landmarks: Landmarks navigation to generate.
+    ///   - contributors: Contributor records and roles to write to the OPF.
+    ///   - collections: Series or other collection memberships to record in the OPF.
+    ///   - additionalMetadata: Extra OPF metadata entries to write in order.
+    ///   - packageCollections: OPF package collections to include in EPUB 3.
+    ///   - metadataPrefixes: Prefix declarations to write on the EPUB 3 package element.
+    ///   - rendition: Layout, orientation, and spread settings to apply.
+    ///   - pageProgressionDirection: Direction in which pages advance.
     public init(
         version: Version,
         title: String,
@@ -142,6 +204,32 @@ extension EPUB {
         )
     }
 
+    /// Creates a `EPUB` value.
+    ///
+    /// - Parameters:
+    ///   - version: Format version to use.
+    ///   - title: Title of the publication or content item.
+    ///   - language: Primary BCP 47 language tag for the publication.
+    ///   - authors: Publication or section authors in display order.
+    ///   - contentDocuments: Documents to generate in spine order. Include at least one linear document.
+    ///   - cover: Cover image to embed, or nil to omit it.
+    ///   - assets: Prepared resources to include in the EPUB manifest.
+    ///   - stylesheets: Stylesheets to attach or link to the generated content.
+    ///   - contentsTitle: Title of the generated EPUB 3 navigation document.
+    ///   - notesTitle: Title to use for generated notes content.
+    ///   - identifier: Publication identifier to store in the package or document metadata.
+    ///   - modifiedAt: Modification timestamp to record in the EPUB package.
+    ///   - mediaOverlays: Media overlays that synchronize audio with publication text.
+    ///   - mediaOverlayMetadata: Playback metadata for the publication’s media overlays.
+    ///   - pageList: Navigation entries that map printed page labels to content.
+    ///   - landmarks: Landmarks navigation to generate.
+    ///   - contributors: Contributor records and roles to write to the OPF.
+    ///   - collections: Series or other collection memberships to record in the OPF.
+    ///   - additionalMetadata: Extra OPF metadata entries to write in order.
+    ///   - packageCollections: OPF package collections to include in EPUB 3.
+    ///   - metadataPrefixes: Prefix declarations to write on the EPUB 3 package element.
+    ///   - rendition: Layout, orientation, and spread settings to apply.
+    ///   - pageProgressionDirection: Direction in which pages advance.
     public init(
         version: Version,
         title: String,
@@ -296,6 +384,7 @@ extension EPUB {
             language: language,
             body: XHTMLTextMarkup.write(content, version: version),
             stylesheets: stylesheets,
+            viewport: document.viewport,
             version: version
         )
     }

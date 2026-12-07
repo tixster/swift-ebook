@@ -3,6 +3,10 @@ public import FB2
 import Foundation
 
 extension EBOOK {
+    /// Creates a `EBOOK` value.
+    ///
+    /// - Parameters:
+    ///   - book: Publication to import or edit.
     public init(fb2 book: FB2) throws {
         let xml = try PublicationXML(data: book.editingSnapshot())
         let root = xml.root

@@ -9,6 +9,11 @@ import ZIPFoundation
 
 extension FB2 {
     /// Opens an FB2 XML file or selects an FB2 entry from a file-backed ZIP archive.
+    ///
+    /// - Parameters:
+    ///   - url: URL to read from or write to.
+    ///   - mode: Reading or validation mode to apply to the operation.
+    ///   - archiveEntry: Path to the FictionBook entry inside the ZIP archive.
     public init(contentsOf url: URL, mode: ReadingMode = .strict, archiveEntry: String? = nil) throws {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
@@ -23,6 +28,11 @@ extension FB2 {
     }
 
     /// Opens raw FB2 XML or ZIP data. An archive containing several books requires an explicit entry path.
+    ///
+    /// - Parameters:
+    ///   - data: Bytes of the publication or resource being read or stored.
+    ///   - mode: Reading or validation mode to apply to the operation.
+    ///   - archiveEntry: Path to the FictionBook entry inside the ZIP archive.
     public init(data: Data, mode: ReadingMode = .strict, archiveEntry: String? = nil) throws {
         if Self.isZIP(data) {
             let archive = try Archive(data: data, accessMode: .read)
@@ -33,6 +43,8 @@ extension FB2 {
         }
     }
 
+    /// - Parameters:
+    ///   - container: Plain XML or ZIP packaging for the serialized document.
     public func data(container: Container = .xml) throws -> Data {
         let xml = try serializedXML()
         switch container {
@@ -54,6 +66,9 @@ extension FB2 {
         }
     }
 
+    /// - Parameters:
+    ///   - url: URL to read from or write to.
+    ///   - container: Plain XML or ZIP packaging for the serialized document.
     public func write(to url: URL, container: Container = .xml) throws {
         try data(container: container).write(to: url, options: .atomic)
     }

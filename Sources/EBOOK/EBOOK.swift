@@ -12,6 +12,14 @@ public struct EBOOK: Sendable {
 
     let generatedIdentifier = "urn:uuid:" + UUID().uuidString.lowercased()
 
+    /// Creates a `EBOOK` value.
+    ///
+    /// - Parameters:
+    ///   - metadata: Bibliographic or package metadata to store.
+    ///   - documents: Content documents in reading order.
+    ///   - resources: Resources associated with the publication’s content.
+    ///   - navigation: Navigation entries in display order.
+    ///   - coverResourceID: ID of the cover image in the book’s resources.
     public init(
         metadata: PublicationMetadata,
         documents: [Document] = [],
@@ -26,15 +34,25 @@ public struct EBOOK: Sendable {
         self.coverResourceID = coverResourceID
     }
 
+    /// Errors the operation can report.
     public enum Failure: Error, Equatable {
+        /// A required field was omitted or left empty.
         case missingField(String)
+        /// Multiple publication items use the same identifier.
         case duplicateID(String)
+        /// Another resource uses the same archive path.
         case duplicatePath(String)
+        /// The content document is invalid.
         case invalidDocument(String)
+        /// The resource is malformed or missing a required field.
         case invalidResource(String)
+        /// A metadata entry is invalid or cannot be serialized.
         case invalidMetadata(String)
+        /// The document ID does not exist in the book.
         case unknownDocument(String)
+        /// The requested resource was not found.
         case unknownResource(String)
+        /// The element ID was not found in the specified document.
         case unknownElement(documentID: String, elementID: String)
     }
 
@@ -66,6 +84,16 @@ public struct EBOOK: Sendable {
             }
         }
 
+        /// Creates a `Document` value.
+        ///
+        /// - Parameters:
+        ///   - id: Identifier used to address this item.
+        ///   - title: Title of the publication or content item.
+        ///   - path: File or resource path, relative to the publication root where applicable.
+        ///   - readingOrder: Order or linearity of content in the publication.
+        ///   - mediaType: MIME type of the content or resource.
+        ///   - properties: Vocabulary tokens to declare on the manifest item or spine item.
+        ///   - root: Root element of the chapter’s content tree.
         public init(
             id: String,
             title: String,
@@ -84,6 +112,15 @@ public struct EBOOK: Sendable {
             self.root = root
         }
 
+        /// Creates a `Document` value.
+        ///
+        /// - Parameters:
+        ///   - id: Identifier used to address this item.
+        ///   - title: Title of the publication or content item.
+        ///   - path: File or resource path, relative to the publication root where applicable.
+        ///   - language: Language tag for the publication or content.
+        ///   - readingOrder: Order or linearity of content in the publication.
+        ///   - content: Content to store, in document order when supplied as an array.
         public init(
             id: String,
             title: String,
@@ -110,6 +147,16 @@ public struct EBOOK: Sendable {
                 )
             )
         }
+        /// Creates a `Document` value.
+        ///
+        /// - Parameters:
+        ///   - id: Identifier used to address this item.
+        ///   - title: Title of the publication or content item.
+        ///   - path: File or resource path, relative to the publication root where applicable.
+        ///   - isLinear: Whether the document belongs to the main reading order.
+        ///   - mediaType: MIME type of the content or resource.
+        ///   - properties: Vocabulary tokens to declare on the manifest item or spine item.
+        ///   - root: Root element of the chapter’s content tree.
         public init(
             id: String,
             title: String,
@@ -130,6 +177,15 @@ public struct EBOOK: Sendable {
             )
         }
 
+        /// Creates a `Document` value.
+        ///
+        /// - Parameters:
+        ///   - id: Identifier used to address this item.
+        ///   - title: Title of the publication or content item.
+        ///   - path: File or resource path, relative to the publication root where applicable.
+        ///   - language: Language tag for the publication or content.
+        ///   - isLinear: Whether the document belongs to the main reading order.
+        ///   - content: Content to store, in document order when supplied as an array.
         public init(
             id: String,
             title: String,
@@ -150,9 +206,11 @@ public struct EBOOK: Sendable {
     }
 
     public struct Resource: Equatable, Sendable {
+        /// Where the resource bytes are stored or referenced.
         public enum Source: Equatable, Sendable {
             /// The path is unescaped and relative to the publication root.
             case file(path: String, data: Data)
+            /// A resource referenced by an external URL.
             case remote(href: String)
         }
 
@@ -161,6 +219,13 @@ public struct EBOOK: Sendable {
         public var source: Source
         public var properties: [ManifestProperty]
 
+        /// Creates a `Resource` value.
+        ///
+        /// - Parameters:
+        ///   - id: Identifier used to address this item.
+        ///   - mediaType: MIME type of the content or resource.
+        ///   - source: Source of the resource or item to move.
+        ///   - properties: Vocabulary tokens to declare on the manifest item or spine item.
         public init(id: String, mediaType: MediaType, source: Source, properties: [ManifestProperty] = []) {
             self.id = id
             self.mediaType = mediaType
@@ -174,6 +239,12 @@ public struct EBOOK: Sendable {
         public var target: String?
         public var children: [NavigationItem]
 
+        /// Creates a `NavigationItem` value.
+        ///
+        /// - Parameters:
+        ///   - title: Title of the publication or content item.
+        ///   - target: Destination of the navigation item.
+        ///   - children: Nested elements or entries in document order.
         public init(title: String, target: String? = nil, children: [NavigationItem] = []) {
             self.title = title
             self.target = target

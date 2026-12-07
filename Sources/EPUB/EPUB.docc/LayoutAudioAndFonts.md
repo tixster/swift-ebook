@@ -9,36 +9,21 @@ import EPUB
 import Foundation
 
 func makeFixedLayoutEPUB() throws -> EPUB {
-    let page = """
-    <html xmlns="http://www.w3.org/1999/xhtml">
-      <head><title>Map</title><meta name="viewport" content="width=800,height=1200"/></head>
-      <body><h1>Expedition map</h1></body>
-    </html>
-    """
-    let navigation = """
-    <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
-      <head><title>Contents</title></head>
-      <body><nav epub:type="toc"><ol><li><a href="map.xhtml">Map</a></li></ol></nav></body>
-    </html>
-    """
-    return try EPUB(
-        version: .epub3, title: "Atlas", language: .english,
-        identifier: "urn:uuid:24a742ff-fddc-4807-a963-8ef38270fc86",
-        assets: [
-            .init(id: "map", mediaType: .xhtml,
-                  source: .file(path: "map.xhtml", data: Data(page.utf8))),
-            .init(id: "nav", mediaType: .xhtml,
-                  source: .file(path: "nav.xhtml", data: Data(navigation.utf8)))
-        ],
-        readingOrder: [.init(resourceID: "map")],
-        navigationID: "nav",
-        rendition: .init(layout: .prePaginated),
-        pageProgressionDirection: .leftToRight
-    )
+    let builder = EPUB.Builder(title: "Atlas", language: .english, identifier: .uuid(UUID()))
+    builder.rendition = .init(layout: .prePaginated)
+    builder.pageProgressionDirection = .leftToRight
+    builder.addContentDocument(.init(
+        id: "map",
+        title: "Map",
+        blocks: [.init(.heading(level: 1), content: [.text("Expedition map")])],
+        viewport: .init(width: .pixels(800), height: .pixels(1200))
+    ))
+    return try builder.build()
 }
 ```
 
-Use a viewport in fixed-layout XHTML or SVG geometry in an SVG page.
+The builder generates the XHTML and table of contents from the page title and blocks.
+Set a viewport for fixed-layout XHTML or supply SVG geometry in an SVG page.
 For mixed layouts, use a per-spine-item `rendition` override such as
 `.init(layout: .reflowable)`. Spine entries also accept `pagePlacement`.
 Use `effectiveRendition(for:)` for resolved settings and

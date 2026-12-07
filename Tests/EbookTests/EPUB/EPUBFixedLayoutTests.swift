@@ -286,3 +286,23 @@ private func rewriteLayoutFixture(
         } + extra
     )
 }
+
+@Test
+func generatesXHTMLViewportAndNavigationFromContentDocument() throws {
+    let viewport = EPUB.XHTMLViewport(width: .pixels(800.5), height: .device)
+    let builder = EPUB.Builder(title: "Atlas", language: .english)
+    builder.rendition = .init(layout: .prePaginated)
+    builder.addContentDocument(
+        .init(
+            id: "map",
+            title: "Map",
+            blocks: [.init(.heading(level: 1), content: [.text("Expedition map")])],
+            viewport: viewport
+        )
+    )
+
+    let book = try EPUB(data: builder.build().data(), fixedLayoutValidation: .onOpen)
+    let page = try #require(book.readingOrder.first)
+    #expect(try book.fixedLayoutDimensions(for: page) == .xhtml(viewport))
+    #expect(try book.tableOfContents().first?.title == "Map")
+}

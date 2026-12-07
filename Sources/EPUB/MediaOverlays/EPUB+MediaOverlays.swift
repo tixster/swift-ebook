@@ -1,6 +1,9 @@
 extension EPUB {
+    /// Controls when media overlays are checked.
     public enum MediaOverlayValidation: Sendable {
+        /// Defers validation until the relevant content is requested or the publication is written.
         case onDemand
+        /// Validates the relevant content while opening the publication.
         case onOpen
     }
 
@@ -13,6 +16,14 @@ extension EPUB {
         public let activeClass: String?
         public let playbackActiveClass: String?
 
+        /// Creates a `MediaOverlayMetadata` value.
+        ///
+        /// - Parameters:
+        ///   - duration: Total playback duration to declare for the publication.
+        ///   - overlayDurations: Durations for individual media overlays keyed by their IDs.
+        ///   - narrators: Names of the audio narrators.
+        ///   - activeClass: CSS class applied to the active text fragment.
+        ///   - playbackActiveClass: CSS class applied while media-overlay playback is active.
         public init(
             duration: Double? = nil,
             overlayDurations: [String: Double] = [:],
@@ -34,6 +45,11 @@ extension EPUB {
             /// The decoded fragment. Nil or an empty string addresses the whole document.
             public let fragment: String?
 
+            /// Creates a `TextTarget` value.
+            ///
+            /// - Parameters:
+            ///   - resourceID: Manifest or resource ID used to find the target.
+            ///   - fragment: Fragment ID of the target element, without the leading number sign.
             public init(resourceID: String, fragment: String? = nil) {
                 self.resourceID = resourceID
                 self.fragment = fragment
@@ -48,6 +64,13 @@ extension EPUB {
             /// End time in seconds. Nil plays through the end of the resource.
             public let clipEnd: Double?
 
+            /// Creates a `AudioClip` value.
+            ///
+            /// - Parameters:
+            ///   - resourceID: Manifest or resource ID used to find the target.
+            ///   - clipBegin: Start time of the clip relative to the audio resource.
+            ///   - clipEnd: End time of the clip relative to the audio resource.
+            ///   - id: Identifier used to address this item.
             public init(resourceID: String, clipBegin: Double? = nil, clipEnd: Double? = nil, id: String? = nil) {
                 self.resourceID = resourceID
                 self.id = id
@@ -63,6 +86,14 @@ extension EPUB {
             public let textID: String?
             public let types: [String]
 
+            /// Creates a `Segment` value.
+            ///
+            /// - Parameters:
+            ///   - text: Text or textual reference carried by the element.
+            ///   - audio: Audio clip synchronized with the text segment.
+            ///   - id: Identifier used to address this item.
+            ///   - textID: ID to write on the SMIL text element.
+            ///   - types: Semantic type tokens associated with the media-overlay element.
             public init(
                 text: TextTarget,
                 audio: AudioClip? = nil,
@@ -84,6 +115,13 @@ extension EPUB {
             public let id: String?
             public let types: [String]
 
+            /// Creates a `Sequence` value.
+            ///
+            /// - Parameters:
+            ///   - text: Text or textual reference carried by the element.
+            ///   - nodes: Ordered synchronization nodes in the SMIL structure.
+            ///   - id: Identifier used to address this item.
+            ///   - types: Semantic type tokens associated with the media-overlay element.
             public init(text: TextTarget, nodes: [Node], id: String? = nil, types: [String] = []) {
                 self.text = text
                 self.nodes = nodes
@@ -92,8 +130,11 @@ extension EPUB {
             }
         }
 
+        /// A node in `EPUB.MediaOverlay`.
         public enum Node: Equatable, Sendable {
+            /// An ordered group of synchronization nodes.
             case sequence(Sequence)
+            /// A synchronized text target and optional audio clip.
             case segment(Segment)
         }
 
@@ -108,6 +149,17 @@ extension EPUB {
         public let bodyTypes: [String]
         public let vocabularyPrefixes: String?
 
+        /// Creates a `MediaOverlay` value.
+        ///
+        /// - Parameters:
+        ///   - id: Identifier used to address this item.
+        ///   - path: File or resource path, relative to the publication root where applicable.
+        ///   - nodes: Ordered synchronization nodes in the SMIL structure.
+        ///   - rootID: ID of the SMIL root element.
+        ///   - bodyID: ID of the SMIL body element.
+        ///   - bodyText: Reference to the XHTML text associated with the SMIL body.
+        ///   - bodyTypes: Semantic types to write on the SMIL body.
+        ///   - vocabularyPrefixes: Vocabulary prefix declarations for the SMIL document.
         public init(
             id: String,
             path: String,

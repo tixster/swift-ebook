@@ -4,8 +4,15 @@ public struct LanguageTag: RawRepresentable, Hashable, Sendable, ExpressibleBySt
 
     /// Accepts any tag, including script, region, variant, and private-use subtags.
     /// The value is stored verbatim without checking the IANA language subtag registry.
+    ///
+    /// - Parameters:
+    ///   - rawValue: Serialized value to represent.
     public init(rawValue: String) { self.rawValue = rawValue }
 
+    /// Creates a `LanguageTag` value.
+    ///
+    /// - Parameters:
+    ///   - value: Value to encode or store.
     public init(stringLiteral value: String) { self.init(rawValue: value) }
 
     public static let english: Self = "en"

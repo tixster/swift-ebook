@@ -33,6 +33,11 @@ extension FB2 {
         /// Zero-based child-section indices from the body to the section.
         public let sectionIndices: [Int]
 
+        /// Creates a `SectionLocation` value.
+        ///
+        /// - Parameters:
+        ///   - bodyIndex: Zero-based index of the containing body.
+        ///   - sectionIndices: Zero-based indices from the body through nested sections.
         public init(bodyIndex: Int, sectionIndices: [Int]) {
             self.bodyIndex = bodyIndex
             self.sectionIndices = sectionIndices

@@ -7,8 +7,11 @@ extension FB2 {
         public var publicationMediaType: PublicationMediaType { .init(rawValue: mediaType) }
     }
 
+    /// Packaging for the FictionBook XML document.
     public enum Container: Sendable {
+        /// A plain FictionBook XML file.
         case xml
+        /// A ZIP archive containing a FictionBook XML file.
         case zip
     }
 }

@@ -93,6 +93,14 @@ public struct EPUB: Sendable {
     public var guide: [GuideReference] { access.withLock { _ in unlockedGuide } }
 
     /// Opens the default package, or the given rootfile path in a multi-package container.
+    ///
+    /// - Parameters:
+    ///   - url: URL to read from or write to.
+    ///   - packagePath: Root-relative path of the OPF package document inside the archive.
+    ///   - mode: Reading or validation mode to apply to the operation.
+    ///   - linkValidation: When to validate internal publication links.
+    ///   - fixedLayoutValidation: When to validate dimensions for fixed-layout resources.
+    ///   - mediaOverlayValidation: When to validate media overlays.
     public init(
         contentsOf url: URL,
         packagePath: String? = nil,
@@ -112,6 +120,14 @@ public struct EPUB: Sendable {
     }
 
     /// Opens the default package, or the given rootfile path in a multi-package container.
+    ///
+    /// - Parameters:
+    ///   - data: Bytes of the publication or resource being read or stored.
+    ///   - packagePath: Root-relative path of the OPF package document inside the archive.
+    ///   - mode: Reading or validation mode to apply to the operation.
+    ///   - linkValidation: When to validate internal publication links.
+    ///   - fixedLayoutValidation: When to validate dimensions for fixed-layout resources.
+    ///   - mediaOverlayValidation: When to validate media overlays.
     public init(
         data: Data,
         packagePath: String? = nil,
@@ -139,12 +155,19 @@ public struct EPUB: Sendable {
 
     /// Reads the dimensions from the XHTML or SVG document for a pre-paginated spine item.
     /// Returns nil when the item uses reflowable layout.
+    ///
+    /// - Parameters:
+    ///   - item: Spine item whose effective settings or dimensions are requested.
     public func fixedLayoutDimensions(for item: SpineItem) throws -> FixedLayoutDimensions? {
         try access.withLock { _ in try unlockedFixedLayoutDimensions(for: item) }
     }
 
     /// Reads the SMIL document associated with a content resource.
     /// When recovery is requested, valid segments from a partially invalid document remain available.
+    ///
+    /// - Parameters:
+    ///   - resourceID: Manifest or resource ID used to find the target.
+    ///   - mode: Reading or validation mode to apply to the operation.
     public func mediaOverlay(for resourceID: String, mode: ReadingMode = .strict) throws -> MediaOverlay? {
         try access.withLock { _ in
             guard let content = resourcesByID[resourceID] else { throw Failure.unknownResource(resourceID) }
@@ -165,6 +188,10 @@ public struct EPUB: Sendable {
     public func mediaOverlayDiagnostics() -> [Diagnostic] { access.withLock { _ in unlockedMediaOverlayDiagnostics() } }
 
     /// Resolves an internal note link from an XHTML resource. An unmarked EPUB 2 anchor is also supported.
+    ///
+    /// - Parameters:
+    ///   - reference: Note reference to resolve.
+    ///   - resourceID: Manifest or resource ID used to find the target.
     public func resolveNote(_ reference: RichText.Inline, from resourceID: String) throws -> ResolvedNote {
         try access.withLock { _ in
             guard reference.kind == .link, let href = reference.href else {
@@ -182,6 +209,10 @@ public struct EPUB: Sendable {
 
     /// Looks up a standalone image in the local manifest using the document's XHTML base URL.
     /// External images remain available as references through `image.source`.
+    ///
+    /// - Parameters:
+    ///   - image: Image element or image value to use.
+    ///   - resourceID: Manifest or resource ID used to find the target.
     public func resource(for image: XHTMLDocument.Image, from resourceID: String) throws -> Resource? {
         try access.withLock { _ in
             guard let document = resourcesByID[resourceID] else { throw Failure.unknownResource(resourceID) }
@@ -203,6 +234,9 @@ public struct EPUB: Sendable {
     }
 
     /// Returns a local manifest resource, restoring supported obfuscated fonts on demand.
+    ///
+    /// - Parameters:
+    ///   - id: Identifier used to address this item.
     public func resourceData(id: String) throws -> Data {
         try access.withLock { _ in
             guard let resource = resourcesByID[id] else { throw Failure.unknownResource(id) }
@@ -224,6 +258,9 @@ public struct EPUB: Sendable {
     }
 
     /// Returns the fallback resources in order, after the given manifest item.
+    ///
+    /// - Parameters:
+    ///   - resourceID: Manifest or resource ID used to find the target.
     public func fallbackChain(for resourceID: String) throws -> [Resource] {
         guard let resource = resourcesByID[resourceID] else { throw Failure.unknownResource(resourceID) }
         return try EPUBManifestFallback.chain(from: resource, byID: resourcesByID)
@@ -238,6 +275,9 @@ public struct EPUB: Sendable {
     }
 
     /// Reads static page labels in publication order from the EPUB navigation document.
+    ///
+    /// - Parameters:
+    ///   - mode: Reading or validation mode to apply to the operation.
     public func pageList(mode: ReadingMode = .strict) throws -> PageList? {
         try access.withLock { _ in try unlockedPageList(mode: mode) }
     }
@@ -249,6 +289,8 @@ public struct EPUB: Sendable {
         }
     }
 
+    /// - Parameters:
+    ///   - mode: Reading or validation mode to apply to the operation.
     public func landmarks(mode: ReadingMode = .strict) throws -> Landmarks? {
         try access.withLock { _ in
             let result = try unlockedLandmarks()
@@ -262,6 +304,10 @@ public struct EPUB: Sendable {
     }
 
     /// Updates the first Dublin Core title. EPUB 3 also updates its package modification time.
+    ///
+    /// - Parameters:
+    ///   - title: Title of the publication or content item.
+    ///   - modifiedAt: Modification timestamp to record in the EPUB package.
     public mutating func replaceTitle(with title: String, modifiedAt: Date = .now) throws {
         if !isKnownUniquelyReferenced(&storage) {
             storage = access.withLock { _ in Storage(copying: storage) }
@@ -438,6 +484,10 @@ public struct EPUB: Sendable {
     }
 
     /// Applies a batch of edits to the selected package and returns a new validated EPUB.
+    ///
+    /// - Parameters:
+    ///   - modifiedAt: Modification timestamp to record in the EPUB package.
+    ///   - changes: Closure that updates the selected value.
     public func edit(modifiedAt: Date = .now, _ changes: (Editor) throws -> Void) throws -> EPUB {
         let snapshot = try access.withLock { _ in
             guard !archive.contains(EPUBArchive.Path.signatures) else { throw Failure.signedPublication }

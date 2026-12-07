@@ -3,11 +3,19 @@ public import FB2
 public import Foundation
 
 extension EBOOK {
+    /// Output format and packaging for a serialized book.
     public enum Format: Sendable {
+        /// EPUB output.
         case epub
+        /// FictionBook output with the specified container.
         case fb2(FB2.Container = .xml)
     }
 
+    /// Creates a `EBOOK` value.
+    ///
+    /// - Parameters:
+    ///   - url: URL to read from or write to.
+    ///   - format: Publication format or output variant.
     public init(contentsOf url: URL, as format: Format) throws {
         switch format {
         case .epub: try self.init(epub: EPUB(contentsOf: url))
@@ -15,6 +23,11 @@ extension EBOOK {
         }
     }
 
+    /// Creates a `EBOOK` value.
+    ///
+    /// - Parameters:
+    ///   - data: Bytes of the publication or resource being read or stored.
+    ///   - format: Publication format or output variant.
     public init(data: Data, as format: Format) throws {
         switch format {
         case .epub: try self.init(epub: EPUB(data: data))
@@ -22,6 +35,8 @@ extension EBOOK {
         }
     }
 
+    /// - Parameters:
+    ///   - format: Publication format or output variant.
     public func data(as format: Format) throws -> Data {
         switch format {
         case .epub: try epub().data()
@@ -29,6 +44,9 @@ extension EBOOK {
         }
     }
 
+    /// - Parameters:
+    ///   - url: URL to read from or write to.
+    ///   - format: Publication format or output variant.
     public func write(to url: URL, as format: Format) throws {
         switch format {
         case .epub: try epub().write(to: url)

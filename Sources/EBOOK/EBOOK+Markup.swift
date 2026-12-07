@@ -2,10 +2,15 @@ import EBOOKCore
 public import Foundation
 
 extension EBOOK {
+    /// A node in `EBOOK`.
     public enum Node: Equatable, Sendable {
+        /// A run of text.
         case text(String)
+        /// A structured element and its contents.
         case element(Element)
+        /// An XML comment in the document tree.
         case comment(String)
+        /// An XML processing instruction with a target and data.
         case processingInstruction(target: String, data: String)
 
         public var element: Element? {
@@ -28,12 +33,24 @@ extension EBOOK {
         public var attributes: [String: String]
         public var children: [Node]
 
+        /// Creates a `Element` value.
+        ///
+        /// - Parameters:
+        ///   - name: Name of the element, metadata term, or contributor.
+        ///   - attributes: Attributes to write on the element, keyed by qualified name.
+        ///   - children: Nested elements or entries in document order.
         public init(_ name: String, attributes: [String: String] = [:], children: [Node] = []) {
             self.name = name
             self.attributes = attributes
             self.children = children
         }
 
+        /// Creates a `Element` value.
+        ///
+        /// - Parameters:
+        ///   - name: Name of the element, metadata term, or contributor.
+        ///   - text: Text or textual reference carried by the element.
+        ///   - attributes: Attributes to write on the element, keyed by qualified name.
         public init(_ name: String, text: String, attributes: [String: String] = [:]) {
             self.init(name, attributes: attributes, children: [.text(text)])
         }
@@ -43,6 +60,8 @@ extension EBOOK {
         public var elements: [Element] { children.compactMap(\.element) }
         public var id: String? { attributes["id"] ?? attributes["xml:id"] }
 
+        /// - Parameters:
+        ///   - name: Name of the element, metadata term, or contributor.
         public subscript(child name: String) -> Element? {
             get { elements.first { $0.localName == name } }
             set {
@@ -54,6 +73,8 @@ extension EBOOK {
             }
         }
 
+        /// - Parameters:
+        ///   - data: Bytes of the publication or resource being read or stored.
         public static func parse(_ data: Data) throws -> Self {
             Self(try PublicationXML(data: data).root)
         }

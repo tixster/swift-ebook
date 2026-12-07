@@ -8,30 +8,50 @@ public import EBOOKCore
 #endif
 
 extension EPUB {
+    /// Errors reported when creating or packaging a publication.
     public enum CreationError: Error, Equatable {
+        /// A required field was omitted or left empty.
         case missingField(String)
+        /// The supplied identifier is incompatible with the required identifier syntax.
         case invalidIdentifier(String)
+        /// The identifier is already used by another item in the package.
         case duplicateIdentifier(String)
+        /// The resource path is invalid for the archive.
         case invalidPath(String)
+        /// Another resource uses the same archive path.
         case duplicatePath(String)
+        /// The resource is malformed or missing a required field.
         case invalidResource(id: String, field: String)
+        /// The requested font obfuscation is unavailable for the resource or build configuration.
         case fontObfuscationUnavailable(String)
+        /// The navigation document is missing, unsupported, or incompatible with the selected version.
         case invalidNavigation(String)
+        /// The cover reference does not point to a valid image resource.
         case invalidCover(String)
+        /// The spine does not describe a usable reading order.
         case invalidReadingOrder(String)
+        /// The item references an identifier or location that does not exist in the package.
         case unresolvedReference(id: String, reference: String)
+        /// The modification timestamp cannot be serialized in the OPF.
         case invalidModificationDate
+        /// The requested rendition settings require EPUB 3.
         case renditionRequiresEPUB3
+        /// Media overlays require EPUB 3.
         case mediaOverlaysRequireEPUB3
+        /// Package collections require EPUB 3.
         case packageCollectionsRequireEPUB3
+        /// Landmarks navigation requires EPUB 3.
         case landmarksRequireEPUB3
+        /// A metadata entry is invalid or cannot be serialized.
         case invalidMetadata(String)
     }
 
     public struct Asset: Sendable {
+        /// Where the resource bytes are stored or referenced.
         public enum Source: Sendable {
             /// The original file bytes and the unescaped, root-relative path inside the EPUB.
             case file(path: String, data: Data)
+            /// A resource referenced by an external URL.
             case remote(href: String)
         }
 
@@ -47,6 +67,19 @@ extension EPUB {
         /// Applies IDPF obfuscation to an embedded font when the `EPUBFontObfuscation` package trait is enabled.
         public let obfuscateFont: Bool
 
+        /// Creates a `Asset` value.
+        ///
+        /// - Parameters:
+        ///   - id: Identifier used to address this item.
+        ///   - mediaType: MIME type of the content or resource.
+        ///   - source: Source of the resource or item to move.
+        ///   - properties: Vocabulary tokens to declare on the manifest item or spine item.
+        ///   - fallbackID: Manifest ID of the next resource in the fallback chain.
+        ///   - fallbackStyleID: Manifest ID of the EPUB 2 fallback stylesheet.
+        ///   - requiredNamespace: EPUB 2 namespace required to render the resource.
+        ///   - requiredModules: EPUB 2 modules required to render the resource.
+        ///   - mediaOverlayID: Manifest ID of the media overlay for this resource.
+        ///   - obfuscateFont: Whether to apply IDPF font obfuscation when the package trait is enabled.
         public init(
             id: String,
             mediaType: PublicationMediaType,
@@ -76,6 +109,28 @@ extension EPUB {
     /// Supply a local NCX for EPUB 2 or a local XHTML navigation document for EPUB 3.
     /// For EPUB 2, the NCX's `dtb:uid` must match `identifier`. For EPUB 3, the packager
     /// derives a compatibility NCX from the XHTML table of contents when it has local links.
+    ///
+    /// - Parameters:
+    ///   - version: Format version to use.
+    ///   - title: Title of the publication or content item.
+    ///   - language: Primary BCP 47 language tag for the publication.
+    ///   - identifier: Publication identifier to store in the package or document metadata.
+    ///   - authors: Publication or section authors in display order.
+    ///   - assets: Prepared resources to include in the EPUB manifest.
+    ///   - readingOrder: Spine items in reading order.
+    ///   - navigationID: Manifest ID of the NCX or XHTML navigation document.
+    ///   - coverImageID: Manifest ID of the cover image.
+    ///   - guide: EPUB 2 guide references.
+    ///   - modifiedAt: Modification timestamp to record in the EPUB package.
+    ///   - rendition: Layout, orientation, and spread settings to apply.
+    ///   - pageProgressionDirection: Direction in which pages advance.
+    ///   - mediaOverlays: Media overlays that synchronize audio with publication text.
+    ///   - mediaOverlayMetadata: Playback metadata for the publication’s media overlays.
+    ///   - contributors: Contributor records and roles to write to the OPF.
+    ///   - collections: Series or other collection memberships to record in the OPF.
+    ///   - additionalMetadata: Extra OPF metadata entries to write in order.
+    ///   - packageCollections: OPF package collections to include in EPUB 3.
+    ///   - metadataPrefixes: Prefix declarations to write on the EPUB 3 package element.
     public init(
         version: Version,
         title: String,
@@ -122,6 +177,29 @@ extension EPUB {
         )
     }
 
+    /// Creates a `EPUB` value.
+    ///
+    /// - Parameters:
+    ///   - version: Format version to use.
+    ///   - title: Title of the publication or content item.
+    ///   - language: Primary BCP 47 language tag for the publication.
+    ///   - identifier: Publication identifier to store in the package or document metadata.
+    ///   - authors: Publication or section authors in display order.
+    ///   - assets: Prepared resources to include in the EPUB manifest.
+    ///   - readingOrder: Spine items in reading order.
+    ///   - navigationID: Manifest ID of the NCX or XHTML navigation document.
+    ///   - coverImageID: Manifest ID of the cover image.
+    ///   - guide: EPUB 2 guide references.
+    ///   - modifiedAt: Modification timestamp to record in the EPUB package.
+    ///   - rendition: Layout, orientation, and spread settings to apply.
+    ///   - pageProgressionDirection: Direction in which pages advance.
+    ///   - mediaOverlays: Media overlays that synchronize audio with publication text.
+    ///   - mediaOverlayMetadata: Playback metadata for the publication’s media overlays.
+    ///   - contributors: Contributor records and roles to write to the OPF.
+    ///   - collections: Series or other collection memberships to record in the OPF.
+    ///   - additionalMetadata: Extra OPF metadata entries to write in order.
+    ///   - packageCollections: OPF package collections to include in EPUB 3.
+    ///   - metadataPrefixes: Prefix declarations to write on the EPUB 3 package element.
     public init(
         version: Version,
         title: String,

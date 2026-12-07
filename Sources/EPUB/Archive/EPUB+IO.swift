@@ -16,6 +16,9 @@ extension EPUB {
     }
 
     /// Writes a replacement archive atomically, including when the destination is the source URL.
+    ///
+    /// - Parameters:
+    ///   - url: URL to read from or write to.
     public func write(to url: URL) throws {
         let manager = FileManager.default
         let temporary = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)

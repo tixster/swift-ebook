@@ -7,7 +7,15 @@ extension EBOOK {
     public struct ManifestProperty: RawRepresentable, Hashable, Sendable, ExpressibleByStringLiteral {
         public let rawValue: String
 
+        /// Creates a `ManifestProperty` value.
+        ///
+        /// - Parameters:
+        ///   - rawValue: Serialized value to represent.
         public init(rawValue: String) { self.rawValue = rawValue }
+        /// Creates a `ManifestProperty` value.
+        ///
+        /// - Parameters:
+        ///   - value: Value to encode or store.
         public init(stringLiteral value: String) { self.init(rawValue: value) }
 
         public static let navigation: Self = "nav"
@@ -18,9 +26,13 @@ extension EBOOK {
         public static let svg: Self = "svg"
     }
 
+    /// The document’s role in the publication’s reading sequence.
     public enum ReadingOrder: Sendable {
+        /// A document in the main reading order.
         case linear
+        /// A spine document outside the main reading sequence.
         case nonLinear
+        /// A document that is not included in the spine.
         case outsideReadingOrder
 
         init(isLinear: Bool?) {

@@ -41,6 +41,14 @@ extension EPUB {
         public var rendition: Rendition = .init()
         public var pageProgressionDirection: PageProgressionDirection?
 
+        /// Creates a `Builder` value.
+        ///
+        /// - Parameters:
+        ///   - title: Title of the publication or content item.
+        ///   - language: Primary BCP 47 language tag for the publication.
+        ///   - authors: Publication or section authors in display order.
+        ///   - version: Format version to use.
+        ///   - identifier: Unique package identifier. The default generates a new UUID.
         public convenience init(
             title: String,
             language: LanguageTag,
@@ -57,6 +65,14 @@ extension EPUB {
             )
         }
 
+        /// Creates a `Builder` value.
+        ///
+        /// - Parameters:
+        ///   - title: Title of the publication or content item.
+        ///   - language: Primary BCP 47 language tag for the publication.
+        ///   - authors: Publication or section authors in display order.
+        ///   - version: Format version to use.
+        ///   - identifier: Unique package identifier. The default generates a new UUID.
         public init(
             title: String,
             language: String,
@@ -71,35 +87,50 @@ extension EPUB {
             self.identifier = identifier
         }
 
+        /// - Parameters:
+        ///   - document: XHTML document to add, insert, or use as a replacement.
         @discardableResult
         public func addContentDocument(_ document: XHTMLContentDocument) -> Self {
             contentDocuments.append(document)
             return self
         }
 
+        /// - Parameters:
+        ///   - id: Identifier used to address this item.
+        ///   - title: Title of the publication or content item.
+        ///   - blocks: Content blocks in reading order.
+        ///   - isLinear: Whether the document belongs to the main reading order.
         @discardableResult
         public func addContentDocument(id: String, title: String, blocks: [TextBlock], isLinear: Bool = true) -> Self {
             addContentDocument(.init(id: id, title: title, blocks: blocks, isLinear: isLinear))
         }
 
+        /// - Parameters:
+        ///   - entry: Metadata entry to insert or use as a replacement.
         @discardableResult
         public func addMetadata(_ entry: MetadataEntry) -> Self {
             additionalMetadata.append(entry)
             return self
         }
 
+        /// - Parameters:
+        ///   - asset: Resource to include in the EPUB manifest.
         @discardableResult
         public func addAsset(_ asset: Asset) -> Self {
             assets.append(asset)
             return self
         }
 
+        /// - Parameters:
+        ///   - href: Link target, resolved relative to the containing document when relative.
         @discardableResult
         public func addStylesheet(_ href: String) -> Self {
             stylesheets.append(href)
             return self
         }
 
+        /// - Parameters:
+        ///   - cover: Cover image to embed, or nil to omit it.
         @discardableResult
         public func setCover(_ cover: Cover?) -> Self {
             self.cover = cover

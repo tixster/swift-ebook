@@ -8,21 +8,33 @@ public import EBOOKCore
 
 extension EPUB {
     /// Parses the supported XHTML blocks in document order.
+    ///
+    /// - Parameters:
+    ///   - resourceID: Manifest or resource ID used to find the target.
     public func xhtml(resourceID: String) throws -> XHTMLDocument {
         try XHTMLDocument(data: resourceData(id: resourceID))
     }
 
     public struct XHTMLDocument: Sendable {
+        /// Errors the operation can report.
         public enum Failure: Error, Equatable {
+            /// The XML could not be parsed.
             case invalidXML(line: Int, column: Int)
+            /// The XHTML document does not contain an HTML body.
             case missingHTMLBody
+            /// An element has unsupported or malformed XHTML structure.
             case invalidStructure(String)
         }
 
+        /// A block of content supported by `EPUB.XHTMLDocument`.
         public enum Block: Equatable, Sendable {
+            /// A run of text.
             case text(TextBlock)
+            /// An image in the content.
             case image(Image)
+            /// A list in the surrounding content.
             case list(List)
+            /// A table in the surrounding content.
             case table(Table)
 
             var textBlock: TextBlock? {
@@ -38,6 +50,12 @@ extension EPUB {
             /// Additional XHTML image attributes, such as `class`, `id`, `width` and `height`.
             public let attributes: [String: String]
 
+            /// Creates a `Image` value.
+            ///
+            /// - Parameters:
+            ///   - source: Source of the resource or item to move.
+            ///   - alternativeText: Text to use as an accessible alternative to the image.
+            ///   - attributes: Attributes to write on the element, keyed by qualified name.
             public init(source: String, alternativeText: String = "", attributes: [String: String] = [:]) {
                 self.source = source
                 self.alternativeText = alternativeText
@@ -59,6 +77,10 @@ extension EPUB {
         /// The complete XHTML document, including markup beyond the projection in `contentBlocks`.
         public let data: Data
 
+        /// Creates a `XHTMLDocument` value.
+        ///
+        /// - Parameters:
+        ///   - data: Bytes of the publication or resource being read or stored.
         public init(data: Data) throws {
             let root: PublicationXML.Element
             do {
@@ -92,6 +114,15 @@ extension EPUB {
             self.data = data
         }
 
+        /// Creates a `XHTMLDocument` value.
+        ///
+        /// - Parameters:
+        ///   - title: Title of the publication or content item.
+        ///   - language: Language tag for the publication or content.
+        ///   - blocks: Content blocks in reading order.
+        ///   - stylesheets: Stylesheets to attach or link to the generated content.
+        ///   - inlineStylesheets: CSS text to embed in the XHTML head.
+        ///   - version: Format version to use.
         public init(
             title: String,
             language: LanguageTag,
@@ -110,6 +141,15 @@ extension EPUB {
             )
         }
 
+        /// Creates a `XHTMLDocument` value.
+        ///
+        /// - Parameters:
+        ///   - title: Title of the publication or content item.
+        ///   - language: Language tag for the publication or content.
+        ///   - blocks: Content blocks in reading order.
+        ///   - stylesheets: Stylesheets to attach or link to the generated content.
+        ///   - inlineStylesheets: CSS text to embed in the XHTML head.
+        ///   - version: Format version to use.
         public init(
             title: String,
             language: String,
@@ -128,6 +168,15 @@ extension EPUB {
             )
         }
 
+        /// Creates a `XHTMLDocument` value.
+        ///
+        /// - Parameters:
+        ///   - title: Title of the publication or content item.
+        ///   - language: Language tag for the publication or content.
+        ///   - contentBlocks: Structured XHTML blocks in reading order.
+        ///   - stylesheets: Stylesheets to attach or link to the generated content.
+        ///   - inlineStylesheets: CSS text to embed in the XHTML head.
+        ///   - version: Format version to use.
         public init(
             title: String,
             language: LanguageTag,
@@ -146,6 +195,15 @@ extension EPUB {
             )
         }
 
+        /// Creates a `XHTMLDocument` value.
+        ///
+        /// - Parameters:
+        ///   - title: Title of the publication or content item.
+        ///   - language: Language tag for the publication or content.
+        ///   - contentBlocks: Structured XHTML blocks in reading order.
+        ///   - stylesheets: Stylesheets to attach or link to the generated content.
+        ///   - inlineStylesheets: CSS text to embed in the XHTML head.
+        ///   - version: Format version to use.
         public init(
             title: String,
             language: String,
@@ -170,8 +228,16 @@ extension EPUB {
             body: String,
             stylesheets: [String],
             inlineStylesheets: [String] = [],
+            viewport: XHTMLViewport? = nil,
             version: Version
         ) throws {
+            let viewportMeta = try viewport.map {
+                try RichTextXML.element(
+                    "meta",
+                    attributes: ["name": "viewport", "content": EPUBFixedLayoutMarkup.viewportContent($0)],
+                    content: nil
+                )
+            } ?? ""
             let stylesheetLinks = try stylesheets.map { href in
                 try RichTextXML.element(
                     "link",
@@ -196,7 +262,7 @@ extension EPUB {
                 <?xml version="1.0" encoding="UTF-8"?>
                 \(doctype)
                 <html xmlns="\(XMLNamespace.xhtml)"\(epubNamespace) xml:lang="\(lang)">
-                <head><title>\(PublicationXML.escape(title))</title>\(stylesheetLinks)\(inline)</head>
+                <head><title>\(PublicationXML.escape(title))</title>\(viewportMeta)\(stylesheetLinks)\(inline)</head>
                 <body>\(body)</body>
                 </html>
                 """
@@ -288,6 +354,18 @@ extension EPUB {
 }
 
 extension EPUB.Asset {
+    /// Creates a `Asset` value.
+    ///
+    /// - Parameters:
+    ///   - id: Identifier used to address this item.
+    ///   - path: File or resource path, relative to the publication root where applicable.
+    ///   - xhtml: Parsed XHTML document whose bytes will be packaged.
+    ///   - properties: Vocabulary tokens to declare on the manifest item or spine item.
+    ///   - fallbackID: Manifest ID of the next resource in the fallback chain.
+    ///   - fallbackStyleID: Manifest ID of the EPUB 2 fallback stylesheet.
+    ///   - requiredNamespace: EPUB 2 namespace required to render the resource.
+    ///   - requiredModules: EPUB 2 modules required to render the resource.
+    ///   - mediaOverlayID: Manifest ID of the media overlay for this resource.
     public init(
         id: String,
         path: String,

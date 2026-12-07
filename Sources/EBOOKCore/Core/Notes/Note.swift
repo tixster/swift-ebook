@@ -3,12 +3,20 @@ public struct Note: Equatable, Sendable {
     public let id: String
     public let blocks: [TextBlock]
 
+    /// Creates a `Note` value.
+    ///
+    /// - Parameters:
+    ///   - id: Identifier used to address this item.
+    ///   - blocks: Content blocks in reading order.
     public init(id: String, blocks: [TextBlock]) {
         self.id = id
         self.blocks = blocks
     }
 
     /// If no label is supplied, the book assigns a number in order of first reference.
+    ///
+    /// - Parameters:
+    ///   - label: Human-readable label displayed for the entry.
     public func reference(label: [RichText]? = nil) -> RichText {
         .noteReference(NoteReference(note: self, label: label))
     }
@@ -19,18 +27,30 @@ public struct NoteReference: Equatable, Sendable {
     public let note: Note
     public let label: [RichText]?
 
+    /// Creates a `NoteReference` value.
+    ///
+    /// - Parameters:
+    ///   - note: Note to use as the reference target.
+    ///   - label: Human-readable label displayed for the entry.
     public init(note: Note, label: [RichText]? = nil) {
         self.note = note
         self.label = label
     }
 }
 
+/// Errors found when generating or validating notes.
 public enum NoteError: Error, Equatable {
+    /// The supplied identifier is incompatible with the required identifier syntax.
     case invalidIdentifier(String)
+    /// The note has no content.
     case emptyNote(String)
+    /// The same note identifier is used for different note content.
     case conflictingNote(String)
+    /// Multiple elements declare the same anchor.
     case duplicateAnchor(String)
+    /// The note contains another note reference.
     case nestedReference(String)
+    /// The note reference needs the surrounding publication to resolve.
     case requiresBookContext(String)
 }
 
@@ -70,10 +90,16 @@ public struct ResolvedNote: Equatable, Sendable {
     }
 }
 
+/// Errors found while resolving a reference to a note.
 public enum NoteResolutionError: Error, Equatable {
+    /// The reference is empty or cannot be interpreted as a valid link.
     case invalidReference(String?)
+    /// The link points outside the current publication.
     case externalReference(String)
+    /// The target document format is unsupported for resolving notes.
     case unsupportedDocument(String)
+    /// The target document does not contain the referenced anchor.
     case missingAnchor(NoteLocation)
+    /// The resolved target has no usable note content.
     case emptyContent(NoteLocation)
 }

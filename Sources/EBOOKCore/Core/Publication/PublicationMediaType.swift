@@ -2,7 +2,15 @@
 public struct PublicationMediaType: RawRepresentable, Hashable, Sendable, ExpressibleByStringLiteral {
     public let rawValue: String
 
+    /// Creates a `PublicationMediaType` value.
+    ///
+    /// - Parameters:
+    ///   - rawValue: Serialized value to represent.
     public init(rawValue: String) { self.rawValue = rawValue }
+    /// Creates a `PublicationMediaType` value.
+    ///
+    /// - Parameters:
+    ///   - value: Value to encode or store.
     public init(stringLiteral value: String) { self.init(rawValue: value) }
 
     public static let xhtml = Self(rawValue: MediaType.xhtml)

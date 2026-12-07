@@ -7,18 +7,31 @@ public import EBOOKCore
 #endif
 
 extension FB2 {
+    /// Errors reported when creating or packaging a publication.
     public enum CreationError: Error, Equatable {
+        /// A required field was omitted or left empty.
         case missingField(String)
+        /// The genre code is not in the supported FictionBook vocabulary.
         case unknownGenre(String)
+        /// The author information does not meet FictionBook requirements.
         case invalidAuthor
+        /// The section does not contain any content.
         case emptySection
+        /// The section ends after its leading image without content.
         case missingSectionContentAfterImage
+        /// The supplied media type is unsupported for an embedded image.
         case invalidImageType(String)
+        /// The image contains no data.
         case emptyImage
+        /// The creation date cannot be formatted for the publication.
         case invalidCreationDate
+        /// A metadata entry is invalid or cannot be serialized.
         case invalidMetadata(String)
+        /// The inline markup cannot be represented in FictionBook.
         case unsupportedInlineMarkup(RichText.Inline.Kind)
+        /// The content identifier is invalid for the document.
         case invalidContentIdentifier(String)
+        /// More than one item uses the same content identifier.
         case duplicateContentIdentifier(String)
     }
 
@@ -28,6 +41,12 @@ extension FB2 {
         public var publicationMediaType: PublicationMediaType { .init(rawValue: mediaType) }
         public let alternativeText: String?
 
+        /// Creates a `Image` value.
+        ///
+        /// - Parameters:
+        ///   - data: Bytes of the publication or resource being read or stored.
+        ///   - mediaType: MIME type of the content or resource.
+        ///   - alternativeText: Text to use as an accessible alternative to the image.
         public init(data: Data, mediaType: PublicationMediaType, alternativeText: String? = nil) {
             self.init(
                 data: data,
@@ -36,6 +55,12 @@ extension FB2 {
             )
         }
 
+        /// Creates a `Image` value.
+        ///
+        /// - Parameters:
+        ///   - data: Bytes of the publication or resource being read or stored.
+        ///   - mediaType: MIME type of the content or resource.
+        ///   - alternativeText: Text to use as an accessible alternative to the image.
         public init(data: Data, mediaType: String, alternativeText: String? = nil) {
             self.data = data
             self.mediaType = mediaType
@@ -49,6 +74,12 @@ extension FB2 {
         public var publicationMediaType: PublicationMediaType { .init(rawValue: mediaType) }
         public let data: Data
 
+        /// Creates a `Attachment` value.
+        ///
+        /// - Parameters:
+        ///   - id: Identifier used to address this item.
+        ///   - mediaType: MIME type of the content or resource.
+        ///   - data: Bytes of the publication or resource being read or stored.
         public init(id: String, mediaType: PublicationMediaType, data: Data) {
             self.init(
                 id: id,
@@ -57,6 +88,12 @@ extension FB2 {
             )
         }
 
+        /// Creates a `Attachment` value.
+        ///
+        /// - Parameters:
+        ///   - id: Identifier used to address this item.
+        ///   - mediaType: MIME type of the content or resource.
+        ///   - data: Bytes of the publication or resource being read or stored.
         public init(id: String, mediaType: String, data: Data) {
             self.id = id
             self.mediaType = mediaType
@@ -69,6 +106,11 @@ extension FB2 {
         public var publicationMediaType: PublicationMediaType { .init(rawValue: mediaType) }
         public let content: String
 
+        /// Creates a `Stylesheet` value.
+        ///
+        /// - Parameters:
+        ///   - mediaType: MIME type of the content or resource.
+        ///   - content: Content to store, in document order when supplied as an array.
         public init(mediaType: PublicationMediaType, content: String) {
             self.init(
                 mediaType: mediaType.rawValue,
@@ -76,11 +118,18 @@ extension FB2 {
             )
         }
 
+        /// Creates a `Stylesheet` value.
+        ///
+        /// - Parameters:
+        ///   - mediaType: MIME type of the content or resource.
+        ///   - content: Content to store, in document order when supplied as an array.
         public init(mediaType: String, content: String) {
             self.mediaType = mediaType
             self.content = content
         }
 
+        /// - Parameters:
+        ///   - content: Content to store, in document order when supplied as an array.
         public static func css(_ content: String) -> Self {
             Self(mediaType: MediaType.css, content: content)
         }
@@ -93,6 +142,14 @@ extension FB2 {
         public var epigraphs: [Epigraph]
         public var leadingImage: ImageReference?
 
+        /// Creates a `Body` value.
+        ///
+        /// - Parameters:
+        ///   - sections: Top-level sections in body order.
+        ///   - title: Title of the publication or content item.
+        ///   - language: Language tag for the publication or content.
+        ///   - epigraphs: Epigraphs that precede the content.
+        ///   - leadingImage: Image displayed before the body or section content.
         public init(
             sections: [Section],
             title: BlockTitle? = nil,
@@ -109,20 +166,33 @@ extension FB2 {
     }
 
     public struct Section: Sendable {
+        /// A block of content supported by `FB2.Section`.
         public enum Block: Equatable, Sendable {
+            /// A paragraph of content.
             case paragraph(String)
+            /// A paragraph with structured inline content and XML attributes.
             case richParagraph([RichText], attributes: [String: String] = [:])
+            /// An image in the content.
             case image(Image)
+            /// A reference to an image resource.
             case imageReference(ImageReference)
+            /// A subtitle within the surrounding content.
             case subtitle(TextBlock)
+            /// A poem in the surrounding content.
             case poem(Poem)
+            /// A quoted passage in the surrounding content.
             case citation(Citation)
+            /// A table in the surrounding content.
             case table(Table)
+            /// An explicit blank line.
             case emptyLine
         }
 
+        /// Content that can be stored in `FB2.Section`.
         public enum Content: Sendable {
+            /// A section containing content blocks.
             case blocks([Block])
+            /// A section containing child sections.
             case sections([Section])
         }
 
@@ -139,14 +209,37 @@ extension FB2 {
         /// The section's link within the same FB2 document, if it has an XML ID.
         public var href: String? { id.map(fragmentHref) }
 
+        /// Creates a `Section` value.
+        ///
+        /// - Parameters:
+        ///   - id: Identifier used to address this item.
+        ///   - title: Title of the publication or content item.
+        ///   - blocks: Content blocks in reading order.
         public init(id: String? = nil, title: String? = nil, blocks: [Block]) {
             self.init(id: id, title: title, content: .blocks(blocks))
         }
 
+        /// Creates a `Section` value.
+        ///
+        /// - Parameters:
+        ///   - id: Identifier used to address this item.
+        ///   - title: Title of the publication or content item.
+        ///   - content: Content to store, in document order when supplied as an array.
         public init(id: String? = nil, title: String? = nil, content: Content) {
             self.init(id: id, title: title, content: content, formattedTitle: nil)
         }
 
+        /// Creates a `Section` value.
+        ///
+        /// - Parameters:
+        ///   - id: Identifier used to address this item.
+        ///   - title: Title of the publication or content item.
+        ///   - content: Content to store, in document order when supplied as an array.
+        ///   - formattedTitle: Structured title of the section.
+        ///   - language: Language tag for the publication or content.
+        ///   - epigraphs: Epigraphs that precede the content.
+        ///   - leadingImage: Image displayed before the body or section content.
+        ///   - annotation: Descriptive text attached to the book or section.
         public init(
             id: String? = nil,
             title: String? = nil,
@@ -170,6 +263,20 @@ extension FB2 {
 
     /// Creates a FictionBook with a main body, optional cover, and embedded illustrations.
     /// Genre values come from the FictionBook genre vocabulary.
+    ///
+    /// - Parameters:
+    ///   - title: Title of the publication or content item.
+    ///   - language: Language tag for the publication or content.
+    ///   - authors: Publication or section authors in display order.
+    ///   - sections: Top-level sections in body order.
+    ///   - notes: Sections to include in the notes body.
+    ///   - cover: Cover image to embed, or nil to omit it.
+    ///   - genres: FictionBook genre classifications.
+    ///   - identifier: Publication identifier to store in the package or document metadata.
+    ///   - createdAt: Date to record when creating the FictionBook document.
+    ///   - translators: Translators in display order.
+    ///   - illustrators: Names of the illustrators.
+    ///   - series: Series memberships and positions.
     public init(
         title: String,
         language: LanguageTag,
@@ -200,6 +307,21 @@ extension FB2 {
         )
     }
 
+    /// Creates a `FB2` value.
+    ///
+    /// - Parameters:
+    ///   - title: Title of the publication or content item.
+    ///   - language: Language tag for the publication or content.
+    ///   - authors: Publication or section authors in display order.
+    ///   - sections: Top-level sections in body order.
+    ///   - notes: Sections to include in the notes body.
+    ///   - cover: Cover image to embed, or nil to omit it.
+    ///   - genres: FictionBook genre classifications.
+    ///   - identifier: Publication identifier to store in the package or document metadata.
+    ///   - createdAt: Date to record when creating the FictionBook document.
+    ///   - translators: Translators in display order.
+    ///   - illustrators: Names of the illustrators.
+    ///   - series: Series memberships and positions.
     public init(
         title: String,
         language: String,
@@ -256,6 +378,12 @@ extension FB2 {
     }
 
     /// Creates an FB2 from the format's complete description and authored sections.
+    ///
+    /// - Parameters:
+    ///   - description: FictionBook description containing bibliographic and document metadata.
+    ///   - sections: Top-level sections in body order.
+    ///   - notes: Sections to include in the notes body.
+    ///   - cover: Cover image to embed, or nil to omit it.
     public init(
         description: Description,
         sections: [Section],
@@ -271,6 +399,14 @@ extension FB2 {
     }
 
     /// Creates an FB2 with native body structure, stylesheets and embedded resources.
+    ///
+    /// - Parameters:
+    ///   - description: FictionBook description containing bibliographic and document metadata.
+    ///   - body: Main body of the FictionBook document.
+    ///   - notesBody: Optional body containing notes.
+    ///   - cover: Cover image to embed, or nil to omit it.
+    ///   - stylesheets: Stylesheets to attach or link to the generated content.
+    ///   - attachments: Binary attachments to embed in the book.
     public init(
         description: Description,
         body: Body,

@@ -5,6 +5,9 @@ public import Foundation
 extension EPUB {
     /// Rebuilds an EPUB 2 publication as EPUB 3 using the editable book model.
     /// An existing EPUB 3 publication is returned directly.
+    ///
+    /// - Parameters:
+    ///   - modifiedAt: Modification timestamp to record in the EPUB package.
     public func convertedToEPUB3(modifiedAt: Date = .now) throws -> EPUB {
         guard version == .epub2 else { return self }
         return try EBOOK(epub: self).epub(version: .epub3, modifiedAt: modifiedAt)
@@ -12,6 +15,10 @@ extension EPUB {
 }
 
 extension EBOOK {
+    /// Creates a `EBOOK` value.
+    ///
+    /// - Parameters:
+    ///   - book: Publication to import or edit.
     public init(epub book: EPUB) throws {
         let metadata = book.metadata
         var documents: [Document] = []
@@ -111,6 +118,10 @@ extension EBOOK {
     }
 
     /// Builds a new EPUB from this book's content and metadata.
+    ///
+    /// - Parameters:
+    ///   - version: Format version to use.
+    ///   - modifiedAt: Modification timestamp to record in the EPUB package.
     public func epub(version: EPUB.Version = .epub3, modifiedAt: Date = .now) throws -> EPUB {
         let title = try requiredTitle()
         let language = metadata.language ?? "und"

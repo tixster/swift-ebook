@@ -2,8 +2,11 @@ public import EBOOKCore
 
 extension EPUB {
     public struct Resource: Equatable, Sendable {
+        /// Location of an EPUB manifest resource.
         public enum Location: Hashable, Sendable {
+            /// A resource located at a path inside the EPUB archive.
             case archive(path: String)
+            /// A resource referenced by an external URL.
             case remote(href: String)
         }
 
@@ -27,6 +30,14 @@ extension EPUB {
         public let rendition: Rendition
         public let pagePlacement: PagePlacement?
 
+        /// Creates a `SpineItem` value.
+        ///
+        /// - Parameters:
+        ///   - resourceID: Manifest or resource ID used to find the target.
+        ///   - isLinear: Whether the document belongs to the main reading order.
+        ///   - properties: Vocabulary tokens to declare on the manifest item or spine item.
+        ///   - rendition: Layout, orientation, and spread settings to apply.
+        ///   - pagePlacement: Preferred left, right, or centered position in a spread.
         public init(
             resourceID: String,
             isLinear: Bool = true,

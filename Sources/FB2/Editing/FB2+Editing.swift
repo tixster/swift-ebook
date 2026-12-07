@@ -8,6 +8,9 @@ import EBOOKCore
 
 extension FB2 {
     /// Applies a batch of edits to a snapshot and returns a new, strictly validated book.
+    ///
+    /// - Parameters:
+    ///   - changes: Closure that updates the selected value.
     public func edit(_ changes: (Editor) throws -> Void) throws -> FB2 {
         let editor = try Editor(data: editingSnapshot())
         try changes(editor)
@@ -18,11 +21,17 @@ extension FB2 {
     public var mainSections: [TextSection] { textBodies.first?.sections ?? [] }
 
     public final class Editor {
+        /// Errors the operation can report.
         public enum Failure: Error, Equatable {
+            /// The FictionBook description is missing.
             case missingDescription
+            /// The selected container cannot hold the section.
             case invalidSectionContainer(SectionLocation)
+            /// The supplied section index is out of range.
             case invalidSectionIndex(Int)
+            /// The supplied fragment cannot be inserted into the document.
             case invalidFragment
+            /// The section already contains blocks and cannot accept child sections there.
             case sectionContainsBlocks(SectionLocation)
         }
 
@@ -42,6 +51,9 @@ extension FB2 {
         public var mainSections: [TextSection] { textBodies.first?.sections ?? [] }
 
         /// Changes individual FB2 metadata fields, including optional fields and repeatable entries.
+        ///
+        /// - Parameters:
+        ///   - changes: Closure that updates the selected value.
         @discardableResult
         public func editMetadata(_ changes: (inout Description) throws -> Void) throws -> Self {
             guard let element = document.root.first("description") else { throw Failure.missingDescription }
@@ -71,6 +83,9 @@ extension FB2 {
         }
 
         /// Replaces the entire description. Use this to supply missing required metadata.
+        ///
+        /// - Parameters:
+        ///   - value: Value to encode or store.
         @discardableResult
         public func replaceDescription(with value: Description) throws -> Self {
             let old = document.root.first("description")
@@ -89,6 +104,9 @@ extension FB2 {
         }
 
         /// Edits just the title text and retains the original title attributes.
+        ///
+        /// - Parameters:
+        ///   - title: Title of the publication or content item.
         @discardableResult
         public func setTitle(_ title: String) throws -> Self {
             guard title.contains(where: { !$0.isWhitespace }),
@@ -99,6 +117,11 @@ extension FB2 {
         }
 
         /// Inserts into a body or a parent section. Indices refer to the current draft.
+        ///
+        /// - Parameters:
+        ///   - section: FictionBook section to add or location of the containing section.
+        ///   - container: Body or parent section that will contain the inserted section.
+        ///   - index: Zero-based position in the relevant ordered collection.
         @discardableResult
         public func insertSection(
             _ section: Section,
@@ -118,6 +141,9 @@ extension FB2 {
             return self
         }
 
+        /// - Parameters:
+        ///   - location: Location of the section in the FictionBook body.
+        ///   - section: FictionBook section to add or location of the containing section.
         @discardableResult
         public func replaceSection(at location: SectionLocation, with section: Section) throws -> Self {
             let (parent, child) = try parentAndSection(at: location)
@@ -127,6 +153,8 @@ extension FB2 {
             return self
         }
 
+        /// - Parameters:
+        ///   - location: Location of the section in the FictionBook body.
         @discardableResult
         public func removeSection(at location: SectionLocation) throws -> Self {
             let (parent, child) = try parentAndSection(at: location)
@@ -146,6 +174,10 @@ extension FB2 {
         }
 
         /// Moves a section within its parent. The index refers to its position after the move.
+        ///
+        /// - Parameters:
+        ///   - location: Location of the section in the FictionBook body.
+        ///   - index: Zero-based position in the relevant ordered collection.
         @discardableResult
         public func moveSection(at location: SectionLocation, to index: Int) throws -> Self {
             let (parent, child) = try parentAndSection(at: location)
@@ -159,6 +191,10 @@ extension FB2 {
         }
 
         /// Updates a section heading while retaining its blocks, descendants, and attributes.
+        ///
+        /// - Parameters:
+        ///   - location: Location of the section in the FictionBook body.
+        ///   - title: Title of the publication or content item.
         @discardableResult
         public func renameSection(at location: SectionLocation, to title: String) throws -> Self {
             let (_, child) = try parentAndSection(at: location)

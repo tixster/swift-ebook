@@ -12,6 +12,12 @@ extension EPUB {
         /// The original href, relative to the OPF package document.
         public let href: String
 
+        /// Creates a `GuideReference` value.
+        ///
+        /// - Parameters:
+        ///   - type: Vocabulary term describing the entry’s type.
+        ///   - title: Title of the publication or content item.
+        ///   - href: Link target, resolved relative to the containing document when relative.
         public init(type: String, title: String? = nil, href: String) {
             self.type = type
             self.title = title

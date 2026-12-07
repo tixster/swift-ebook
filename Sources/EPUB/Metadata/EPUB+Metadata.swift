@@ -1,23 +1,61 @@
 public import EBOOKCore
 
 extension EPUB {
+    /// Dublin Core elements recognized by the EPUB metadata API.
     public enum DublinCoreField: String, Sendable {
-        case title, creator, subject, description, publisher, contributor, date, type
-        case format, identifier, source, language, relation, coverage, rights
+        /// The name of the publication.
+        case title
+        /// The person or organization primarily responsible for the work.
+        case creator
+        /// A topic or classification describing the resource.
+        case subject
+        /// A description of the resource.
+        case description
+        /// The person or organization that published the resource.
+        case publisher
+        /// A person or organization that contributed to the work.
+        case contributor
+        /// A date associated with the resource.
+        case date
+        /// The nature or genre of the resource.
+        case type
+        /// The file format or physical medium of the resource.
+        case format
+        /// An identifier for the resource.
+        case identifier
+        /// A resource from which this resource was derived.
+        case source
+        /// The language of the resource.
+        case language
+        /// A related resource.
+        case relation
+        /// The geographic, temporal, or jurisdictional scope of the resource.
+        case coverage
+        /// Information about rights in the resource.
+        case rights
     }
 
     /// An ordered OPF metadata entry, including custom and legacy vocabulary terms.
     public struct MetadataEntry: Equatable, Sendable {
+        /// Identifies the type of `EPUB.MetadataEntry`.
         public enum Kind: Equatable, Sendable {
+            /// An entry identified by a Dublin Core field.
             case dublinCore(DublinCoreField)
+            /// A metadata property identified by a vocabulary term.
             case property(String)
+            /// An EPUB 2 metadata entry expressed as a name and content value.
             case legacy(String)
+            /// An OPF link metadata entry.
             case link
+            /// A metadata element outside the recognized Dublin Core and OPF kinds.
             case element
         }
 
+        /// Content that can be stored in `EPUB.MetadataEntry`.
         public enum Content: Equatable, Sendable {
+            /// A run of text.
             case text(String)
+            /// A structured element and its contents.
             case element(MetadataEntry)
         }
 
@@ -37,6 +75,13 @@ extension EPUB {
         public let attributes: [String: String]
         public let content: [Content]
 
+        /// Creates a `MetadataEntry` value.
+        ///
+        /// - Parameters:
+        ///   - name: Name of the element, metadata term, or contributor.
+        ///   - namespace: Namespace URI of the XML element.
+        ///   - attributes: Attributes to write on the element, keyed by qualified name.
+        ///   - content: Content to store, in document order when supplied as an array.
         public init(name: String, namespace: String? = nil, attributes: [String: String] = [:], content: [Content] = [])
         {
             self.name = name
@@ -45,6 +90,10 @@ extension EPUB {
             self.content = content
         }
 
+        /// - Parameters:
+        ///   - field: Dublin Core field to look up or write.
+        ///   - value: Value to encode or store.
+        ///   - attributes: Attributes to write on the element, keyed by qualified name.
         public static func dublinCore(
             _ field: DublinCoreField,
             _ value: String,
@@ -59,14 +108,26 @@ extension EPUB {
         }
 
         /// An additional bibliographic identifier for the package.
+        ///
+        /// - Parameters:
+        ///   - identifier: Publication identifier to store in the package or document metadata.
+        ///   - attributes: Attributes to write on the element, keyed by qualified name.
         public static func identifier(_ identifier: PublicationIdentifier, attributes: [String: String] = [:]) -> Self {
             .dublinCore(.identifier, identifier.rawValue, attributes: attributes)
         }
 
+        /// - Parameters:
+        ///   - language: Language tag for the publication or content.
+        ///   - attributes: Attributes to write on the element, keyed by qualified name.
         public static func language(_ language: LanguageTag, attributes: [String: String] = [:]) -> Self {
             .dublinCore(.language, language.rawValue, attributes: attributes)
         }
 
+        /// - Parameters:
+        ///   - href: Link target, resolved relative to the containing document when relative.
+        ///   - relationships: Relationship tokens describing the linked resource.
+        ///   - mediaType: MIME type of the content or resource.
+        ///   - attributes: Attributes to write on the element, keyed by qualified name.
         public static func link(
             href: String,
             relationships: [String],
@@ -80,6 +141,10 @@ extension EPUB {
             )
         }
 
+        /// - Parameters:
+        ///   - name: Name of the element, metadata term, or contributor.
+        ///   - value: Value to encode or store.
+        ///   - attributes: Attributes to write on the element, keyed by qualified name.
         public static func property(_ name: String, _ value: String, attributes: [String: String] = [:]) -> Self {
             .init(
                 name: "meta",
@@ -89,10 +154,17 @@ extension EPUB {
             )
         }
 
+        /// - Parameters:
+        ///   - name: Name of the element, metadata term, or contributor.
+        ///   - value: Value to encode or store.
         public static func legacy(_ name: String, _ value: String) -> Self {
             .init(name: "meta", namespace: EPUBMetadataMarkup.opf, attributes: ["name": name, "content": value])
         }
 
+        /// - Parameters:
+        ///   - href: Link target, resolved relative to the containing document when relative.
+        ///   - relationships: Relationship tokens describing the linked resource.
+        ///   - attributes: Attributes to write on the element, keyed by qualified name.
         public static func link(href: String, relationships: [String], attributes: [String: String] = [:]) -> Self {
             .init(
                 name: "link",
@@ -158,6 +230,8 @@ extension EPUB {
         public let attributes: [String: String]
         public let entries: [MetadataEntry]
 
+        /// - Parameters:
+        ///   - field: Dublin Core field to look up or write.
         public func values(for field: DublinCoreField) -> [MetadataEntry] {
             entries.flatMap { entry -> [MetadataEntry] in
                 if entry.kind == .dublinCore(field) { return [entry] }
@@ -173,8 +247,12 @@ extension EPUB {
     }
 
     public struct Contributor: Equatable, Sendable {
+        /// Identifies the type of `EPUB.Contributor`.
         public enum Kind: String, Sendable {
-            case creator, contributor
+            /// The person or organization primarily responsible for the work.
+            case creator
+            /// A person or organization that contributed to the work.
+            case contributor
         }
 
         public struct Role: Equatable, Sendable {
@@ -187,6 +265,11 @@ extension EPUB {
             public let code: String
             public let scheme: String?
 
+            /// Creates a `Role` value.
+            ///
+            /// - Parameters:
+            ///   - code: Vocabulary code to store.
+            ///   - scheme: Vocabulary or encoding scheme for the supplied role code.
             public init(_ code: String, scheme: String? = "marc:relators") {
                 self.code = code
                 self.scheme = scheme
@@ -200,6 +283,15 @@ extension EPUB {
         public let language: String?
         public let id: String?
 
+        /// Creates a `Contributor` value.
+        ///
+        /// - Parameters:
+        ///   - name: Name of the element, metadata term, or contributor.
+        ///   - kind: Variant controlling how the element or metadata is represented.
+        ///   - roles: Vocabulary terms describing the contributor, landmark, or collection roles.
+        ///   - fileAs: Name form to use for sorting.
+        ///   - language: Language tag for the publication or content.
+        ///   - id: Identifier used to address this item.
         public init(
             name: String,
             kind: Kind = .contributor,
@@ -223,6 +315,10 @@ extension EPUB {
             public static let set = Self(rawValue: "set")
             public let rawValue: String
 
+            /// Creates a `Kind` value.
+            ///
+            /// - Parameters:
+            ///   - rawValue: Serialized value to represent.
             public init(rawValue: String) { self.rawValue = rawValue }
         }
 
@@ -234,6 +330,15 @@ extension EPUB {
         public let id: String?
         public let parentID: String?
 
+        /// Creates a `Collection` value.
+        ///
+        /// - Parameters:
+        ///   - name: Name of the element, metadata term, or contributor.
+        ///   - kind: Variant controlling how the element or metadata is represented.
+        ///   - position: Position of the publication within the collection.
+        ///   - identifier: Publication identifier to store in the package or document metadata.
+        ///   - id: Identifier used to address this item.
+        ///   - parentID: Identifier of the parent collection.
         public init(
             name: String,
             kind: Kind? = .series,

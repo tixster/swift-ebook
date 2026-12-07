@@ -3,6 +3,9 @@ public import Foundation
 
 extension EBOOK {
     /// Returns a copy with the chapter appended to the reading order.
+    ///
+    /// - Parameters:
+    ///   - chapter: Chapter to append to the book.
     public func addingChapter(_ chapter: Document) throws -> Self {
         guard PublicationXML.isNCName(chapter.id), Self.isLocalFilePath(chapter.path) else {
             throw Failure.invalidDocument(chapter.id)
@@ -17,6 +20,13 @@ extension EBOOK {
         return copy
     }
 
+    /// - Parameters:
+    ///   - id: Identifier used to address this item.
+    ///   - title: Title of the publication or content item.
+    ///   - path: File or resource path, relative to the publication root where applicable.
+    ///   - language: Language tag for the publication or content.
+    ///   - readingOrder: Order or linearity of content in the publication.
+    ///   - content: Content to store, in document order when supplied as an array.
     public func addingChapter(
         id: String,
         title: String,
@@ -38,6 +48,10 @@ extension EBOOK {
     }
 
     /// Edits a chapter by its document ID. Relative links can be updated in the same closure when changing its path.
+    ///
+    /// - Parameters:
+    ///   - id: Identifier used to address this item.
+    ///   - changes: Closure that updates the selected value.
     public func editingChapter(id: String, _ changes: (inout Document) throws -> Void) throws -> Self {
         guard let index = documents.firstIndex(where: { $0.id.utf8.elementsEqual(id.utf8) }) else {
             throw Failure.unknownDocument(id)
@@ -59,6 +73,11 @@ extension EBOOK {
     }
 
     /// Edits an element identified by its XML ID anywhere in the chapter.
+    ///
+    /// - Parameters:
+    ///   - elementID: ID of the element in the selected document.
+    ///   - chapterID: ID of the chapter containing the target.
+    ///   - changes: Closure that updates the selected value.
     public func editingElement(
         id elementID: String,
         in chapterID: String,
@@ -72,6 +91,15 @@ extension EBOOK {
     }
 
     /// Adds an embedded image to the end of the chapter or to an identified content element.
+    ///
+    /// - Parameters:
+    ///   - id: Identifier used to address this item.
+    ///   - data: Bytes of the publication or resource being read or stored.
+    ///   - mediaType: MIME type of the content or resource.
+    ///   - path: File or resource path, relative to the publication root where applicable.
+    ///   - chapterID: ID of the chapter containing the target.
+    ///   - elementID: ID of the element in the selected document.
+    ///   - alternativeText: Text to use as an accessible alternative to the image.
     public func addingIllustration(
         id: String,
         data: Data,
@@ -115,6 +143,10 @@ extension EBOOK {
     }
 
     /// Replaces the bytes of an embedded image in the same media type while retaining its references.
+    ///
+    /// - Parameters:
+    ///   - id: Identifier used to address this item.
+    ///   - data: Bytes of the publication or resource being read or stored.
     public func replacingIllustration(id: String, with data: Data) throws -> Self {
         guard let index = resources.firstIndex(where: { $0.id.utf8.elementsEqual(id.utf8) }) else {
             throw Failure.unknownResource(id)
@@ -127,12 +159,16 @@ extension EBOOK {
         return copy
     }
 
+    /// - Parameters:
+    ///   - changes: Closure that updates the selected value.
     public func editingMetadata(_ changes: (inout PublicationMetadata) throws -> Void) rethrows -> Self {
         var copy = self
         try changes(&copy.metadata)
         return copy
     }
 
+    /// - Parameters:
+    ///   - resourceID: Manifest or resource ID used to find the target.
     public func settingCover(resourceID: String?) throws -> Self {
         if let resourceID {
             guard let resource = resources.first(where: { $0.id.utf8.elementsEqual(resourceID.utf8) }) else {

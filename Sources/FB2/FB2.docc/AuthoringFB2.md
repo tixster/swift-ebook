@@ -76,6 +76,11 @@ import Foundation
 
 func createNativeFB2(mapPNG: Data) throws -> FB2 {
     let authors: [FB2.Author] = [.init(firstName: "Alex", lastName: "Rivera")]
+    var documentInfo = FB2.DocumentInfo(
+        authors: authors, date: .init("2026-01-15", value: "2026-01-15"),
+        identifier: nil, version: "1.0"
+    )
+    documentInfo.publicationIdentifier = .custom("field-notes")
     let description = FB2.Description(
         titleInfo: .init(
             title: .init("Field Notes", language: "en"), language: "en", authors: authors,
@@ -83,10 +88,7 @@ func createNativeFB2(mapPNG: Data) throws -> FB2 {
             translators: [.init(nickname: "A. Translator")],
             series: [.init(name: "Expedition journals", number: 1)]
         ),
-        documentInfo: .init(
-            authors: authors, date: .init("2026-01-15", value: "2026-01-15"),
-            identifier: "field-notes", version: "1.0"
-        ),
+        documentInfo: documentInfo,
         publishInfo: .init(publisher: .init("Field Press"), year: "2026"),
         customInfo: [.illustrator("Robin Lee")]
     )

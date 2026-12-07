@@ -3,14 +3,25 @@ public import EBOOKCore
 extension EPUB {
     /// A group of resources declared by a top-level OPF `collection` element or one of its children.
     public struct PackageCollection: Equatable, Sendable {
+        /// Base text direction declared by the OPF collection.
         public enum Direction: String, Sendable {
-            case ltr, rtl, auto
+            /// Sets left-to-right base text direction.
+            case ltr
+            /// Sets right-to-left base text direction.
+            case rtl
+            /// Allows the reading system to choose.
+            case auto
         }
 
         public struct Metadata: Equatable, Sendable {
             public let attributes: [String: String]
             public let entries: [MetadataEntry]
 
+            /// Creates a `Metadata` value.
+            ///
+            /// - Parameters:
+            ///   - entries: Entries belonging to this container, in publication order.
+            ///   - attributes: Attributes to write on the element, keyed by qualified name.
             public init(entries: [MetadataEntry], attributes: [String: String] = [:]) {
                 self.entries = entries
                 self.attributes = attributes
@@ -27,6 +38,13 @@ extension EPUB {
             }
             public let id: String?
 
+            /// Creates a `Link` value.
+            ///
+            /// - Parameters:
+            ///   - href: Link target, resolved relative to the containing document when relative.
+            ///   - relationships: Relationship tokens describing the linked resource.
+            ///   - mediaType: MIME type of the content or resource.
+            ///   - id: Identifier used to address this item.
             public init(href: String, relationships: [String] = [], mediaType: PublicationMediaType, id: String? = nil)
             {
                 self.init(
@@ -37,6 +55,13 @@ extension EPUB {
                 )
             }
 
+            /// Creates a `Link` value.
+            ///
+            /// - Parameters:
+            ///   - href: Link target, resolved relative to the containing document when relative.
+            ///   - relationships: Relationship tokens describing the linked resource.
+            ///   - mediaType: MIME type of the content or resource.
+            ///   - id: Identifier used to address this item.
             public init(href: String, relationships: [String] = [], mediaType: String? = nil, id: String? = nil) {
                 self.href = href
                 self.relationships = relationships
@@ -53,6 +78,16 @@ extension EPUB {
         public let children: [PackageCollection]
         public let links: [Link]
 
+        /// Creates a `PackageCollection` value.
+        ///
+        /// - Parameters:
+        ///   - roles: Vocabulary terms describing the contributor, landmark, or collection roles.
+        ///   - id: Identifier used to address this item.
+        ///   - language: Language tag for the publication or content.
+        ///   - direction: Base text direction for the collection.
+        ///   - metadata: Bibliographic or package metadata to store.
+        ///   - children: Nested elements or entries in document order.
+        ///   - links: Resource links that belong to the collection.
         public init(
             roles: [String],
             id: String? = nil,
@@ -73,6 +108,16 @@ extension EPUB {
             )
         }
 
+        /// Creates a `PackageCollection` value.
+        ///
+        /// - Parameters:
+        ///   - roles: Vocabulary terms describing the contributor, landmark, or collection roles.
+        ///   - id: Identifier used to address this item.
+        ///   - language: Language tag for the publication or content.
+        ///   - direction: Base text direction for the collection.
+        ///   - metadata: Bibliographic or package metadata to store.
+        ///   - children: Nested elements or entries in document order.
+        ///   - links: Resource links that belong to the collection.
         public init(
             roles: [String],
             id: String? = nil,
