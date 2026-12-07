@@ -1,0 +1,84 @@
+name: Documentation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build DocC site
+    runs-on: ubuntu-latest
+    container: swift:6.4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Generate documentation
+        run: |
+          swift package dump-symbol-graph
+          for target in EBOOK EPUB FB2 EBOOKCore; do
+            graphs=".build/docc-graphs/$target"
+            mkdir -p "$graphs"
+            cp ".build/out/symbolgraph/$target.symbols.json" "$graphs/"
+            for extension in ".build/out/symbolgraph/$target@"*.symbols.json; do
+              if [ -f "$extension" ]; then
+                cp "$extension" "$graphs/"
+              fi
+            done
+            docc convert "Sources/$target/$target.docc" \
+              --additional-symbol-graph-dir "$graphs" \
+              --output-path ".build/$target.doccarchive" \
+              --warnings-as-errors
+          done
+          docc merge .build/EBOOK.doccarchive .build/EPUB.doccarchive \
+            .build/FB2.doccarchive .build/EBOOKCore.doccarchive \
+            --synthesized-landing-page-name swift-ebook \
+            --output-path .build/swift-ebook.doccarchive
+          docc process-archive transform-for-static-hosting .build/swift-ebook.doccarchive \
+            --hosting-base-path /swift-ebook \
+            --output-path _site
+      - name: Redirect site root to the documentation index
+        run: |
+          cat > _site/index.html <<'HTML'
+          <!doctype html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8">
+            <meta http-equiv="refresh" content="0; url=./documentation/">
+            <title>swift-ebook documentation</title>
+          </head>
+          <body><a href="./documentation/">swift-ebook documentation</a></body>
+          </html>
+          HTML
+      - name: Upload Pages artifact
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - id: deployment
+        uses: actions/deploy-pages@v4

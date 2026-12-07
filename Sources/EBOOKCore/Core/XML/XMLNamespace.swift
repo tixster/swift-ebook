@@ -1,0 +1,15 @@
+package enum XMLNamespace {
+    package static let xhtml = "http://www.w3.org/1999/xhtml"
+    package static let xlink = "http://www.w3.org/1999/xlink"
+    package static let svg = "http://www.w3.org/2000/svg"
+    package static let encryption = "http://www.w3.org/2001/04/xmlenc#"
+    package static let dublinCore = "http://purl.org/dc/elements/1.1/"
+    package static let epub = "http://www.idpf.org/2007/ops"
+    package static let opf = "http://www.idpf.org/2007/opf"
+    package static let ocf = "urn:oasis:names:tc:opendocument:xmlns:container"
+    package static let ncx = "http://www.daisy.org/z3986/2005/ncx/"
+    package static let dtbook = "http://www.daisy.org/z3986/2005/dtbook/"
+    package static let smil = "http://www.w3.org/ns/SMIL"
+    package static let smilHTTPS = "https://www.w3.org/ns/SMIL"
+    package static let fictionBook = "http://www.gribuser.ru/xml/fictionbook/2.0"
+}

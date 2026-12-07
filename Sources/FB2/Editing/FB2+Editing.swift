@@ -1,0 +1,339 @@
+import EBOOKCore
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+extension FB2 {
+    /// Applies a batch of edits to a snapshot and returns a new, strictly validated book.
+    public func edit(_ changes: (Editor) throws -> Void) throws -> FB2 {
+        let editor = try Editor(data: editingSnapshot())
+        try changes(editor)
+        return try FB2(xmlData: editor.finalizedData(), mode: .strict)
+    }
+
+    /// The top-level sections of the main body, including sections without an XML ID.
+    public var mainSections: [TextSection] { textBodies.first?.sections ?? [] }
+
+    public final class Editor {
+        public enum Failure: Error, Equatable {
+            case missingDescription
+            case invalidSectionContainer(SectionLocation)
+            case invalidSectionIndex(Int)
+            case invalidFragment
+            case sectionContainsBlocks(SectionLocation)
+        }
+
+        private let document: PublicationXML
+        private var bodiesWithRemovedSections: [PublicationXML.Element] = []
+
+        fileprivate init(data: Data) throws {
+            document = try PublicationXML(data: data)
+        }
+
+        public var description: Description? { document.root.first("description").map(FB2MetadataMarkup.read) }
+
+        public var textBodies: [TextBody] {
+            document.root.all("body").enumerated().map { TextBody($0.element, index: $0.offset) }
+        }
+
+        public var mainSections: [TextSection] { textBodies.first?.sections ?? [] }
+
+        /// Changes individual FB2 metadata fields, including optional fields and repeatable entries.
+        @discardableResult
+        public func editMetadata(_ changes: (inout Description) throws -> Void) throws -> Self {
+            guard let element = document.root.first("description") else { throw Failure.missingDescription }
+            let previous = FB2MetadataMarkup.read(element)
+            var updated = previous
+            try changes(&updated)
+            guard updated != previous else { return self }
+
+            let genres = Set(
+                (previous.titleInfo?.genres ?? []).map(\.code) + (previous.sourceTitleInfo?.genres ?? []).map(\.code)
+            )
+            var baselineWriter = FB2ContentWriter()
+            let baseline = try Self.element(
+                FB2MetadataMarkup.write(previous, cover: nil, writer: &baselineWriter, legacyGenres: genres)
+            )
+            let reserved = Self.identifiers(in: document.root)
+            var writer = FB2ContentWriter(bodies: [], description: updated, attachments: [], reservedIDs: reserved)
+            let replacement = try Self.element(
+                FB2MetadataMarkup.write(updated, cover: nil, writer: &writer, legacyGenres: genres)
+            )
+            let additions = try Self.additions(from: &writer)
+            let externalIDs = Self.identifiers(in: document.root, excluding: element)
+            try Self.validateIDs(writer.identifiers, against: externalIDs)
+            Self.updateMetadata(in: element, before: baseline, after: replacement)
+            insert(additions)
+            return self
+        }
+
+        /// Replaces the entire description. Use this to supply missing required metadata.
+        @discardableResult
+        public func replaceDescription(with value: Description) throws -> Self {
+            let old = document.root.first("description")
+            let reserved = Self.identifiers(in: document.root, excluding: old)
+            var writer = FB2ContentWriter(bodies: [], description: value, attachments: [], reservedIDs: reserved)
+            let replacement = try Self.element(FB2MetadataMarkup.write(value, cover: nil, writer: &writer))
+            let additions = try Self.additions(from: &writer)
+            try Self.validateIDs(writer.identifiers, against: reserved)
+            if let old {
+                _ = document.root.replaceChild(old, with: replacement)
+            } else {
+                document.root.insertChild(replacement, before: document.root.first("body"))
+            }
+            insert(additions)
+            return self
+        }
+
+        /// Edits just the title text and retains the original title attributes.
+        @discardableResult
+        public func setTitle(_ title: String) throws -> Self {
+            guard title.contains(where: { !$0.isWhitespace }),
+                document.root.first("description")?.first("title-info")?.first("book-title")?.replaceText(with: title)
+                    == true
+            else { throw FB2.Failure.invalidReplacementTitle }
+            return self
+        }
+
+        /// Inserts into a body or a parent section. Indices refer to the current draft.
+        @discardableResult
+        public func insertSection(
+            _ section: Section,
+            in container: SectionLocation = .init(bodyIndex: 0, sectionIndices: []),
+            at index: Int? = nil
+        ) throws -> Self {
+            let parent = try element(at: container)
+            if parent.isFB2("section"), parent.fb2Children.contains(where: Self.isTextBlock) {
+                throw Failure.sectionContainsBlocks(container)
+            }
+            let children = parent.all("section")
+            let index = index ?? children.count
+            guard (0...children.count).contains(index) else { throw Failure.invalidSectionIndex(index) }
+            let authored = try author(section)
+            parent.insertChild(authored.section, before: children.indices.contains(index) ? children[index] : nil)
+            insert(authored.additions)
+            return self
+        }
+
+        @discardableResult
+        public func replaceSection(at location: SectionLocation, with section: Section) throws -> Self {
+            let (parent, child) = try parentAndSection(at: location)
+            let authored = try author(section, replacing: child)
+            _ = parent.replaceChild(child, with: authored.section)
+            insert(authored.additions)
+            return self
+        }
+
+        @discardableResult
+        public func removeSection(at location: SectionLocation) throws -> Self {
+            let (parent, child) = try parentAndSection(at: location)
+            parent.removeChild(child)
+            if parent.isFB2("body"), !bodiesWithRemovedSections.contains(where: { $0 === parent }) {
+                bodiesWithRemovedSections.append(parent)
+            }
+            return self
+        }
+
+        fileprivate func finalizedData() throws -> Data {
+            for body in bodiesWithRemovedSections where body.all("section").isEmpty {
+                guard body !== document.root.first("body") else { throw CreationError.missingField("sections") }
+                document.root.removeChild(body)
+            }
+            return document.serialized()
+        }
+
+        /// Moves a section within its parent. The index refers to its position after the move.
+        @discardableResult
+        public func moveSection(at location: SectionLocation, to index: Int) throws -> Self {
+            let (parent, child) = try parentAndSection(at: location)
+            let siblings = parent.all("section")
+            guard siblings.indices.contains(index) else { throw Failure.invalidSectionIndex(index) }
+            guard siblings[index] !== child else { return self }
+            let remaining = siblings.filter { $0 !== child }
+            parent.removeChild(child)
+            parent.insertChild(child, before: remaining.indices.contains(index) ? remaining[index] : nil)
+            return self
+        }
+
+        /// Updates a section heading while retaining its blocks, descendants, and attributes.
+        @discardableResult
+        public func renameSection(at location: SectionLocation, to title: String) throws -> Self {
+            let (_, child) = try parentAndSection(at: location)
+            let replacement = try Self.element("<title><p>\(PublicationXML.escape(title))</p></title>")
+            if let original = child.first("title") {
+                _ = child.replaceChild(original, with: replacement)
+            } else {
+                child.insertChild(replacement, before: child.elements.first)
+            }
+            return self
+        }
+
+        private func element(at location: SectionLocation) throws -> PublicationXML.Element {
+            let bodies = document.root.all("body")
+            guard bodies.indices.contains(location.bodyIndex) else { throw Failure.invalidSectionContainer(location) }
+            var element = bodies[location.bodyIndex]
+            for index in location.sectionIndices {
+                let children = element.all("section")
+                guard children.indices.contains(index) else { throw FB2.Failure.unknownSection(location) }
+                element = children[index]
+            }
+            return element
+        }
+
+        private func parentAndSection(
+            at location: SectionLocation
+        ) throws -> (PublicationXML.Element, PublicationXML.Element) {
+            guard let index = location.sectionIndices.last else { throw FB2.Failure.unknownSection(location) }
+            let parent = try element(
+                at: .init(bodyIndex: location.bodyIndex, sectionIndices: Array(location.sectionIndices.dropLast()))
+            )
+            let children = parent.all("section")
+            guard children.indices.contains(index) else { throw FB2.Failure.unknownSection(location) }
+            return (parent, children[index])
+        }
+
+        private static func isTextBlock(_ element: PublicationXML.Element) -> Bool {
+            ["p", "poem", "subtitle", "cite", "empty-line", "table"].contains(element.localName)
+        }
+
+        private typealias Additions = (notesBody: PublicationXML.Element?, binaries: [PublicationXML.Element])
+
+        private func author(
+            _ section: Section,
+            replacing old: PublicationXML.Element? = nil
+        ) throws -> (section: PublicationXML.Element, additions: Additions) {
+            let reserved = Self.identifiers(in: document.root, excluding: old)
+            var writer = FB2ContentWriter(
+                bodies: [Body(sections: [section])],
+                description: .init(titleInfo: nil, documentInfo: nil),
+                attachments: [],
+                reservedIDs: Self.identifiers(in: document.root)
+            )
+            let element = try Self.element(writer.section(section))
+            let additions = try Self.additions(from: &writer)
+            try Self.validateIDs(writer.identifiers, against: reserved)
+            return (element, additions)
+        }
+
+        private static func additions(from writer: inout FB2ContentWriter) throws -> Additions {
+            let notes = try writer.automaticNotes()
+            let body = notes.isEmpty ? nil : try element("<body name=\"notes\">\(notes)</body>")
+            return (body, try writer.binaries.map { try element($0) })
+        }
+
+        private func insert(_ additions: Additions) {
+            if let addedBody = additions.notesBody {
+                let root = document.root
+                let notesBody = root.all("body").first { $0.attributes["name"] == "notes" }
+                if let notesBody {
+                    for section in addedBody.all("section") {
+                        Self.declareNamespaces(on: section)
+                        notesBody.insertChild(section)
+                    }
+                } else {
+                    root.insertChild(addedBody, before: root.first("binary"))
+                }
+            }
+            for binary in additions.binaries { document.root.insertChild(binary) }
+        }
+
+        private static func identifiers(
+            in element: PublicationXML.Element,
+            excluding excluded: PublicationXML.Element? = nil
+        ) -> Set<String> {
+            var ids: Set<String> = []
+            func collect(_ element: PublicationXML.Element) {
+                guard element !== excluded else { return }
+                for name in ["id", "xml:id"] {
+                    if let id = element.attributes[name] { ids.insert(id) }
+                }
+                for child in element.elements { collect(child) }
+            }
+            collect(element)
+            return ids
+        }
+
+        private static func validateIDs(_ ids: Set<String>, against reserved: Set<String>) throws {
+            if let id = ids.intersection(reserved).sorted().first { throw CreationError.duplicateContentIdentifier(id) }
+        }
+
+        private static func element(_ markup: String) throws -> PublicationXML.Element {
+            let document = try PublicationXML(
+                data: Data(
+                    "<FictionBook xmlns=\"\(XMLNamespace.fictionBook)\" xmlns:xlink=\"\(XMLNamespace.xlink)\">\(markup)</FictionBook>"
+                        .utf8
+                )
+            )
+            guard let child = document.root.elements.first else { throw Failure.invalidFragment }
+            declareNamespaces(on: child)
+            return child
+        }
+
+        private static func declareNamespaces(on element: PublicationXML.Element) {
+            element.setAttribute("xmlns", to: XMLNamespace.fictionBook)
+            element.setAttribute("xmlns:xlink", to: XMLNamespace.xlink)
+        }
+
+        private static func updateMetadata(
+            in target: PublicationXML.Element,
+            before: PublicationXML.Element,
+            after: PublicationXML.Element
+        ) {
+            let names = (before.elements + after.elements).map(\.localName)
+            var visited: Set<String> = []
+            for name in names where visited.insert(name).inserted {
+                let previous = before.all(name)
+                let replacement = after.all(name)
+                guard previous.map({ $0.serializedMarkup() }) != replacement.map({ $0.serializedMarkup() }) else {
+                    continue
+                }
+                let original = target.all(name)
+                // Keep the original containers and the fields the caller did not touch.
+                if ["title-info", "src-title-info", "document-info", "publish-info"].contains(name),
+                    let old = previous.first, let new = replacement.first, let current = original.first
+                {
+                    updateMetadata(in: current, before: old, after: new)
+                    continue
+                }
+
+                let sharedPrefix = zip(previous, replacement).prefix {
+                    $0.serializedMarkup() == $1.serializedMarkup()
+                }.count
+                let sharedSuffix = zip(
+                    previous.dropFirst(sharedPrefix).reversed(),
+                    replacement.dropFirst(sharedPrefix).reversed()
+                )
+                .prefix { $0.serializedMarkup() == $1.serializedMarkup() }.count
+                let nextNames = after.elements.drop(while: { !$0.isFB2(name) }).drop(while: { $0.isFB2(name) })
+                    .map(\.localName)
+                let rangeEnd = max(sharedPrefix, original.count - sharedSuffix)
+                let next =
+                    original.dropFirst(rangeEnd).first
+                    ?? target.elements.first { candidate in
+                        nextNames.contains { candidate.isFB2($0) }
+                    }
+                let removed = Array(original.dropFirst(sharedPrefix).prefix(rangeEnd - sharedPrefix))
+                let inserted = Array(replacement.dropFirst(sharedPrefix).dropLast(sharedSuffix))
+                for (index, pair) in zip(removed, inserted).enumerated() {
+                    let (old, new) = pair
+                    let position = sharedPrefix + index
+                    if previous.indices.contains(position),
+                        previous[position].serializedMarkup() == new.serializedMarkup()
+                    {
+                        continue
+                    }
+                    declareNamespaces(on: new)
+                    _ = target.replaceChild(old, with: new)
+                }
+                for old in removed.dropFirst(inserted.count) { target.removeChild(old) }
+                for new in inserted.dropFirst(removed.count) {
+                    declareNamespaces(on: new)
+                    target.insertChild(new, before: next)
+                }
+            }
+        }
+    }
+}

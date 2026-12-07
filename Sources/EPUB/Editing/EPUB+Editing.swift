@@ -1,0 +1,536 @@
+public import EBOOKCore
+
+#if canImport(FoundationEssentials)
+    public import FoundationEssentials
+#else
+    public import Foundation
+#endif
+
+extension EPUB {
+    /// Local XHTML reading-order entries, including a cover page when it is in the spine.
+    public var xhtmlReadingOrder: [SpineItem] {
+        let ids = Set(
+            resources.filter { resource in
+                guard resource.mediaType == MediaType.xhtml, resource.id != navigationDocument?.id,
+                    case .archive = resource.location
+                else { return false }
+                return true
+            }.map(\.id)
+        )
+        return readingOrder.filter { ids.contains($0.resourceID) }
+    }
+
+    public final class Editor {
+        public enum Failure: Error, Equatable {
+            case missingElement(String)
+            case invalidMetadataIndex(Int)
+            case invalidSpineIndex(Int)
+            case unknownSpineItem(String)
+            case unknownContentDocument(String)
+            case protectedResource(String)
+            case sharedResource(String)
+            case identifierUsedForEncryption
+        }
+
+        private typealias Element = PublicationXML.Element
+        private static let opf = XMLNamespace.opf
+        private static let dc = XMLNamespace.dublinCore
+
+        public let version: Version
+        public let packagePath: String
+        private let package: PublicationXML
+        private let navigationPath: String?
+        private let protectedPaths: Set<String>
+        private let sharedPaths: Set<String>
+        private var originalIdentifier: String?
+        private var replacements: [String: Data] = [:]
+        private var removed: Set<String> = []
+        private var newPaths: Set<String> = []
+        private var navigationEdits: [EPUBNavigationEditor.Change] = []
+
+        init(
+            version: Version,
+            packagePath: String,
+            packageData: Data,
+            navigationPath: String?,
+            protectedPaths: Set<String>,
+            sharedPaths: Set<String>
+        ) throws {
+            self.version = version
+            self.packagePath = packagePath
+            self.package = try PublicationXML(data: packageData)
+            self.navigationPath = navigationPath
+            self.protectedPaths = protectedPaths
+            self.sharedPaths = sharedPaths
+            self.originalIdentifier = Self.identifier(in: package.root, container: dublinCore)
+        }
+
+        /// Ordered metadata entries. EPUB 2 wrapper elements are presented as their contained entries.
+        public var metadataEntries: [MetadataEntry] {
+            metadataLocations.map { EPUBMetadataMarkup.snapshot($0.entry) }
+        }
+
+        public var xhtmlReadingOrderIDs: [String] {
+            spineItems.compactMap { item in
+                guard let id = item.attributes["idref"], xhtmlManifestItem(id) != nil else { return nil }
+                return id
+            }
+        }
+
+        @discardableResult
+        public func addMetadata(_ entry: MetadataEntry) throws -> Self {
+            let parent = try metadataParent(for: entry)
+            parent.insertChild(try Self.metadataElement(entry))
+            return self
+        }
+
+        /// Replaces the entry at the current index in `metadataEntries`.
+        @discardableResult
+        public func replaceMetadata(at index: Int, with entry: MetadataEntry) throws -> Self {
+            let (parent, original) = try metadataLocation(at: index)
+            let replacement = try Self.metadataElement(entry)
+            let destination = try metadataParent(for: entry)
+            if destination === parent {
+                _ = parent.replaceChild(original, with: replacement)
+            } else {
+                parent.removeChild(original)
+                destination.insertChild(replacement)
+            }
+            return self
+        }
+
+        @discardableResult
+        public func editMetadata(
+            at index: Int,
+            _ change: (MetadataEntry) throws -> MetadataEntry
+        ) throws -> Self {
+            let (_, element) = try metadataLocation(at: index)
+            let original = EPUBMetadataMarkup.snapshot(element)
+            let updated = try change(original)
+            if original != updated { try replaceMetadata(at: index, with: updated) }
+            return self
+        }
+
+        @discardableResult
+        public func removeMetadata(at index: Int) throws -> Self {
+            let (parent, entry) = try metadataLocation(at: index)
+            parent.removeChild(entry)
+            return self
+        }
+
+        /// Updates the primary title and retains its attributes and refinements.
+        @discardableResult
+        public func setTitle(_ title: String) throws -> Self {
+            try setPrimaryValue(.title, to: title)
+        }
+
+        @discardableResult
+        public func setLanguage(_ language: LanguageTag) throws -> Self {
+            try setLanguage(language.rawValue)
+        }
+
+        @discardableResult
+        public func setIdentifier(_ identifier: PublicationIdentifier) throws -> Self {
+            try setIdentifier(identifier.rawValue)
+        }
+
+        @discardableResult
+        public func setLanguage(_ language: String) throws -> Self {
+            try setPrimaryValue(.language, to: language)
+        }
+
+        /// Updates the identifier referenced by the OPF's unique-identifier attribute.
+        @discardableResult
+        public func setIdentifier(_ identifier: String) throws -> Self {
+            try Self.requireValue(identifier, field: "identifier")
+            guard let id = package.root.attributes["unique-identifier"], let dublinCore else {
+                throw Failure.missingElement("unique-identifier")
+            }
+            if let element = dublinCore.all("identifier", in: Self.dc).first(where: { $0.attributes["id"] == id }) {
+                guard element.replaceText(with: identifier) else { throw CreationError.invalidMetadata("identifier") }
+            } else {
+                try addMetadata(.dublinCore(.identifier, identifier, attributes: ["id": id]))
+            }
+            return self
+        }
+
+        @discardableResult
+        public func setMetadataPrefixes(_ prefixes: String?) throws -> Self {
+            guard version == .epub3 || prefixes == nil else { throw CreationError.invalidMetadata("prefix") }
+            package.root.setAttribute("prefix", to: prefixes)
+            return self
+        }
+
+        /// Inserts an authored XHTML content document. The optional index is among local XHTML spine entries.
+        @discardableResult
+        public func insertContentDocument(
+            _ content: XHTMLContentDocument,
+            at index: Int? = nil,
+            stylesheets: [String] = []
+        ) throws -> Self {
+            try insertXHTML(
+                id: content.id,
+                navigationLabel: content.navigationLabel,
+                document: authoredXHTML(for: content, stylesheets: stylesheets),
+                isLinear: content.isLinear,
+                at: index
+            )
+        }
+
+        /// Inserts a complete XHTML document alongside the selected OPF.
+        @discardableResult
+        public func insertXHTML(
+            id: String,
+            navigationLabel: String,
+            document: XHTMLDocument,
+            isLinear: Bool = true,
+            at index: Int? = nil
+        ) throws -> Self {
+            guard PublicationXML.isNCName(id) else { throw CreationError.invalidIdentifier(id) }
+            if package.root.path(to: { $0.matchesID(id) }) != nil { throw CreationError.duplicateIdentifier(id) }
+            try Self.requireValue(navigationLabel, field: "navigation label")
+            let href = EPUBArchive.href(for: XHTMLContentDocument.path(for: id))
+            guard let path = EPUBArchive.resolve(href, relativeTo: packagePath),
+                EPUBPackageWriter.isResourcePath(path)
+            else {
+                throw CreationError.invalidPath(href)
+            }
+            guard let manifest, let spine else { throw Failure.missingElement("manifest or spine") }
+            guard !manifest.all("item", in: Self.opf).contains(where: { location(of: $0) == path }) else {
+                throw CreationError.duplicatePath(path)
+            }
+            let documents = xhtmlReadingOrderIDs
+            let index = index ?? documents.count
+            guard (0...documents.count).contains(index) else { throw Failure.invalidSpineIndex(index) }
+            let nextID = documents.indices.contains(index) ? documents[index] : nil
+            let before = nextID.flatMap { id in spineItems.first { $0.attributes["idref"] == id } }
+            let nextPath = nextID.flatMap(xhtmlManifestItem).flatMap(location)
+            let item = try Self.element(
+                "item",
+                attributes: ["id": id, "href": href, "media-type": MediaType.xhtml]
+            )
+            let itemref = try Self.element(
+                "itemref",
+                attributes: ["idref": id, "linear": isLinear ? nil : "no"]
+                    .compactMapValues { $0 }
+            )
+            manifest.insertChild(item)
+            spine.insertChild(itemref, before: before)
+            replacements[path] = document.data
+            if !removed.contains(path) { newPaths.insert(path) }
+            removed.remove(path)
+            navigationEdits.append(.add(id: id, path: path, title: navigationLabel, before: nextPath))
+            return self
+        }
+
+        /// Replaces the XHTML, reading linearity and TOC label while retaining the document's manifest ID and path.
+        @discardableResult
+        public func replaceContentDocument(
+            with content: XHTMLContentDocument,
+            stylesheets: [String] = []
+        ) throws -> Self {
+            try Self.requireValue(content.navigationLabel, field: "navigation label")
+            try replaceXHTML(id: content.id, with: authoredXHTML(for: content, stylesheets: stylesheets))
+            try setSpineItemLinearity(id: content.id, isLinear: content.isLinear)
+            return try setNavigationLabel(id: content.id, to: content.navigationLabel)
+        }
+
+        /// Replaces the complete XHTML at its existing path, retaining its OPF and TOC entries.
+        @discardableResult
+        public func replaceXHTML(id: String, with document: XHTMLDocument) throws -> Self {
+            _ = try contentDocumentPath(id)
+            return try replaceResourceData(id: id, with: document.data)
+        }
+
+        /// Replaces the bytes of a local manifest resource while retaining its path and manifest attributes.
+        @discardableResult
+        public func replaceResourceData(id: String, with data: Data) throws -> Self {
+            guard let item = manifest?.all("item", in: Self.opf).first(where: { $0.matchesID(id) }),
+                let path = location(of: item)
+            else { throw EPUB.Failure.unknownResource(id) }
+            if protectedPaths.contains(path) { throw Failure.protectedResource(path) }
+            if sharedPaths.contains(path) { throw Failure.sharedResource(path) }
+            replacements[path] = data
+            return self
+        }
+
+        /// Renames the document's whole-document TOC labels. Fragment labels and XHTML are retained.
+        @discardableResult
+        public func setNavigationLabel(id: String, to title: String) throws -> Self {
+            try Self.requireValue(title, field: "document title")
+            navigationEdits.append(.rename(path: try contentDocumentPath(id), title: title))
+            return self
+        }
+
+        @discardableResult
+        public func setSpineItemLinearity(id: String, isLinear: Bool) throws -> Self {
+            let matches = spineItems.filter { $0.attributes["idref"] == id }
+            guard !matches.isEmpty else { throw Failure.unknownSpineItem(id) }
+            for item in matches {
+                item.setAttribute("linear", to: isLinear ? nil : "no")
+            }
+            return self
+        }
+
+        /// Moves a spine entry to a new index in the reading order. The navigation document is independent.
+        @discardableResult
+        public func moveSpineItem(from source: Int, to destination: Int) throws -> Self {
+            guard let spine else { throw Failure.missingElement("spine") }
+            var items = spineItems
+            guard items.indices.contains(source) else { throw Failure.invalidSpineIndex(source) }
+            guard items.indices.contains(destination) else { throw Failure.invalidSpineIndex(destination) }
+            guard source != destination else { return self }
+            let item = items.remove(at: source)
+            spine.removeChild(item)
+            spine.insertChild(item, before: items.indices.contains(destination) ? items[destination] : nil)
+            return self
+        }
+
+        /// Removes the document and its navigation references. Other references must be repaired within the batch.
+        @discardableResult
+        public func removeContentDocument(id: String) throws -> Self {
+            let path = try contentDocumentPath(id)
+            if protectedPaths.contains(path) { throw Failure.protectedResource(path) }
+            if let item = xhtmlManifestItem(id) { manifest?.removeChild(item) }
+            for item in spineItems where item.attributes["idref"] == id { spine?.removeChild(item) }
+            if let guide = package.root.first("guide", in: Self.opf) {
+                for reference in guide.all("reference", in: Self.opf)
+                where reference.attributes["href"].flatMap({ Self.localPath($0, relativeTo: packagePath) }) == path {
+                    guide.removeChild(reference)
+                }
+                if guide.all("reference", in: Self.opf).isEmpty { package.root.removeChild(guide) }
+            }
+            replacements.removeValue(forKey: path)
+            if newPaths.remove(path) == nil && !sharedPaths.contains(path) { removed.insert(path) }
+            navigationEdits.append(.remove(path: path))
+            return self
+        }
+
+        func patch(
+            modifiedAt: Date,
+            archive: EPUBArchive
+        ) throws -> (replacements: [String: Data], removed: Set<String>) {
+            if !newPaths.isEmpty {
+                var paths = Set(archive.filePaths.filter { !removed.contains($0) }.map(EPUBPackageWriter.caseFold))
+                for path in newPaths.sorted() {
+                    guard paths.insert(EPUBPackageWriter.caseFold(path)).inserted else {
+                        throw CreationError.duplicatePath(path)
+                    }
+                }
+            }
+            guard let metadata else { throw Failure.missingElement("metadata") }
+            let identifier = Self.identifier(in: package.root, container: dublinCore)
+            for (field, value) in [
+                ("title", primaryValue(.title)), ("language", primaryValue(.language)),
+                ("identifier", identifier),
+            ] {
+                try Self.requireValue(value ?? "", field: field)
+            }
+            let identifierChanged = identifier != originalIdentifier
+            if identifierChanged && !protectedPaths.isEmpty { throw Failure.identifierUsedForEncryption }
+            if version == .epub3 {
+                guard modifiedAt.timeIntervalSinceReferenceDate.isFinite else {
+                    throw CreationError.invalidModificationDate
+                }
+                let property = EPUBMetadataMarkup.modifiedProperty
+                let elements = metadata.all("meta", in: Self.opf).filter {
+                    $0.attributes["property"] == property && $0.attributes["refines"] == nil
+                }
+                let stamp = modifiedAt.formatted(.iso8601)
+                if let element = elements.first {
+                    guard elements.count == 1, element.replaceText(with: stamp) else {
+                        throw CreationError.invalidMetadata(property)
+                    }
+                } else {
+                    metadata.insertChild(try Self.metadataElement(.property(property, stamp)))
+                }
+            }
+
+            try validateMetadataReferences()
+            guard spineItems.contains(where: { $0.attributes["linear"] != "no" }) else {
+                throw CreationError.invalidReadingOrder("spine")
+            }
+            var output = replacements
+            output[packagePath] = package.serialized()
+            func checkEditable(_ path: String) throws {
+                if protectedPaths.contains(path) { throw Failure.protectedResource(path) }
+                if sharedPaths.contains(path) { throw Failure.sharedResource(path) }
+            }
+            func updateNavigation(at path: String, version: Version) throws {
+                try checkEditable(path)
+                let navigation = try output[path].map { try PublicationXML(data: $0) } ?? archive.xml(path)
+                try EPUBNavigationEditor.apply(
+                    navigationEdits,
+                    to: navigation.root,
+                    path: path,
+                    version: version,
+                    identifier: identifierChanged ? identifier : nil
+                )
+                output[path] = navigation.serialized()
+            }
+            if !navigationEdits.isEmpty || (version == .epub2 && identifierChanged) {
+                guard let path = navigationPath else { throw Failure.missingElement("navigation") }
+                try updateNavigation(at: path, version: version)
+            }
+            if version == .epub3, let ncxPath = legacyNavigationPath {
+                if let navigationPath, replacements[ncxPath] == nil,
+                    replacements[navigationPath] != nil, let data = output[navigationPath],
+                    let title = primaryValue(.title), let language = primaryValue(.language), let identifier,
+                    let ncx = try EPUBNCXWriter.make(
+                        from: PublicationXML(data: data).root,
+                        navigationPath: navigationPath,
+                        path: ncxPath,
+                        title: title,
+                        language: language,
+                        identifier: identifier
+                    )
+                {
+                    try checkEditable(ncxPath)
+                    output[ncxPath] = ncx
+                } else if !navigationEdits.isEmpty || identifierChanged {
+                    try updateNavigation(at: ncxPath, version: .epub2)
+                }
+            }
+            return (output, removed)
+        }
+
+        private var metadata: Element? { package.root.first("metadata", in: Self.opf) }
+        private var dublinCore: Element? { metadata?.first("dc-metadata", in: Self.opf) ?? metadata }
+        private var manifest: Element? { package.root.first("manifest", in: Self.opf) }
+        private var spine: Element? { package.root.first("spine", in: Self.opf) }
+        private var spineItems: [Element] { spine?.all("itemref", in: Self.opf) ?? [] }
+
+        private var legacyNavigationPath: String? {
+            guard let id = spine?.attributes["toc"],
+                let item = manifest?.all("item", in: Self.opf).first(where: {
+                    $0.matchesID(id) && $0.attributes["media-type"] == MediaType.ncx
+                })
+            else { return nil }
+            return location(of: item)
+        }
+
+        private var metadataLocations: [(parent: Element, entry: Element)] {
+            guard let metadata else { return [] }
+            return metadata.elements.flatMap { element -> [(parent: Element, entry: Element)] in
+                if version == .epub2
+                    && (element.matches("dc-metadata", in: Self.opf)
+                        || element.matches("x-metadata", in: Self.opf))
+                {
+                    return element.elements.map { (element, $0) }
+                }
+                return [(metadata, element)]
+            }
+        }
+
+        private func metadataLocation(at index: Int) throws -> (parent: Element, entry: Element) {
+            let locations = metadataLocations
+            guard locations.indices.contains(index) else { throw Failure.invalidMetadataIndex(index) }
+            return locations[index]
+        }
+
+        private func metadataParent(for entry: MetadataEntry) throws -> Element {
+            guard let metadata else { throw Failure.missingElement("metadata") }
+            guard version == .epub2 else { return metadata }
+            if entry.namespace == Self.dc { return dublinCore ?? metadata }
+            return metadata.first("x-metadata", in: Self.opf) ?? metadata
+        }
+
+        private func setPrimaryValue(_ field: DublinCoreField, to value: String) throws -> Self {
+            try Self.requireValue(value, field: field.rawValue)
+            if let element = dublinCore?.first(field.rawValue, in: Self.dc) {
+                guard element.replaceText(with: value) else { throw CreationError.invalidMetadata(field.rawValue) }
+            } else {
+                try addMetadata(.dublinCore(field, value))
+            }
+            return self
+        }
+
+        private func primaryValue(_ field: DublinCoreField) -> String? {
+            dublinCore?.first(field.rawValue, in: Self.dc)?.text
+        }
+
+        private static func identifier(in root: Element, container: Element?) -> String? {
+            guard let id = root.attributes["unique-identifier"] else { return nil }
+            return container?.all("identifier", in: dc).first { $0.attributes["id"] == id }?.text
+        }
+
+        private func validateMetadataReferences() throws {
+            var ids: Set<String> = []
+            var elements = [package.root]
+            while let element = elements.popLast() {
+                if let id = element.attributes["id"] ?? element.attributes["xml:id"] {
+                    guard ids.insert(id).inserted else { throw CreationError.duplicateIdentifier(id) }
+                }
+                elements.append(contentsOf: element.elements)
+            }
+            for entry in metadataEntries {
+                if let reference = entry.refines, reference.hasPrefix("#"), !ids.contains(String(reference.dropFirst()))
+                {
+                    throw CreationError.unresolvedReference(id: entry.id ?? entry.name, reference: reference)
+                }
+            }
+        }
+
+        private func authoredXHTML(for content: XHTMLContentDocument, stylesheets: [String]) throws -> XHTMLDocument {
+            try Self.requireValue(content.title, field: "document title")
+            return try EPUB.makeXHTML(
+                content,
+                content: EPUB.documentContent(content, version: version),
+                language: primaryValue(.language) ?? "",
+                stylesheets: stylesheets,
+                version: version
+            )
+        }
+
+        private func xhtmlManifestItem(_ id: String) -> Element? {
+            manifest?.all("item", in: Self.opf).first { item in
+                item.matchesID(id) && item.attributes["media-type"] == MediaType.xhtml
+                    && location(of: item).map { $0 != navigationPath } == true
+            }
+        }
+
+        private func contentDocumentPath(_ id: String) throws -> String {
+            guard spineItems.contains(where: { $0.attributes["idref"] == id }),
+                let item = xhtmlManifestItem(id), let path = location(of: item)
+            else { throw Failure.unknownContentDocument(id) }
+            return path
+        }
+
+        private func location(of item: Element) -> String? {
+            guard let href = item.attributes["href"],
+                case let .archive(path) = EPUBPackageReader.location(of: href, relativeTo: packagePath)
+            else { return nil }
+            return path
+        }
+
+        private static func localPath(_ href: String, relativeTo path: String) -> String? {
+            if case let .local(path, _) = EPUBArchive.linkDestination(href, relativeTo: path) { return path }
+            return nil
+        }
+
+        private static func requireValue(_ value: String, field: String) throws {
+            guard value.contains(where: { !$0.isWhitespace }) else { throw CreationError.missingField(field) }
+        }
+
+        private static func element(_ name: String, attributes: [String: String]) throws -> Element {
+            let attributes = attributes.merging(["xmlns": opf]) { _, namespace in namespace }
+            let markup = try RichTextXML.element(name, attributes: attributes, content: nil)
+            return try PublicationXML(data: Data(markup.utf8)).root
+        }
+
+        private static func metadataElement(_ entry: MetadataEntry) throws -> Element {
+            for id in EPUBMetadataMarkup.identifiers(in: [entry]) where !PublicationXML.isNCName(id) {
+                throw CreationError.invalidIdentifier(id)
+            }
+            let markup = try EPUBMetadataMarkup.markup(entry)
+            let root = try PublicationXML(
+                data: Data("<metadata xmlns=\"\(opf)\">\(markup)</metadata>".utf8)
+            ).root
+            guard let element = root.elements.first else { throw CreationError.invalidMetadata(entry.name) }
+            if !element.qualifiedName.contains(":") {
+                element.setAttribute("xmlns", to: element.namespace ?? "")
+            }
+            return element
+        }
+    }
+}

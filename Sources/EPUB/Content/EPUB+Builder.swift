@@ -1,0 +1,137 @@
+public import EBOOKCore
+
+#if canImport(FoundationEssentials)
+    public import FoundationEssentials
+#else
+    public import Foundation
+#endif
+
+extension EPUB {
+    /// Collects XHTML content documents, metadata and resources for a new EPUB and generates its navigation on build.
+    public final class Builder {
+        public var version: Version
+        public var title: String
+        public var language: String
+        public var authors: [String]
+        public var identifier: String
+        public var languageTag: LanguageTag {
+            get { .init(rawValue: language) }
+            set { language = newValue.rawValue }
+        }
+        public var publicationIdentifier: PublicationIdentifier {
+            get { .init(rawValue: identifier) }
+            set { identifier = newValue.rawValue }
+        }
+        public var modifiedAt: Date = .now
+        public var contentDocuments: [XHTMLContentDocument] = []
+        public var cover: Cover?
+        public var assets: [Asset] = []
+        public var stylesheets: [String] = []
+        public var contentsTitle = "Contents"
+        public var notesTitle = "Notes"
+        public var mediaOverlays: [MediaOverlay] = []
+        public var mediaOverlayMetadata: MediaOverlayMetadata = .init()
+        public var pageList: PageList?
+        public var landmarks: Landmarks?
+        public var contributors: [Contributor] = []
+        public var collections: [Collection] = []
+        public var additionalMetadata: [MetadataEntry] = []
+        public var packageCollections: [PackageCollection] = []
+        public var metadataPrefixes: String?
+        public var rendition: Rendition = .init()
+        public var pageProgressionDirection: PageProgressionDirection?
+
+        public convenience init(
+            title: String,
+            language: LanguageTag,
+            authors: [String] = [],
+            version: Version = .epub3,
+            identifier: PublicationIdentifier = .uuid(UUID())
+        ) {
+            self.init(
+                title: title,
+                language: language.rawValue,
+                authors: authors,
+                version: version,
+                identifier: identifier.rawValue
+            )
+        }
+
+        public init(
+            title: String,
+            language: String,
+            authors: [String] = [],
+            version: Version = .epub3,
+            identifier: String = "urn:uuid:\(UUID().uuidString.lowercased())"
+        ) {
+            self.version = version
+            self.title = title
+            self.language = language
+            self.authors = authors
+            self.identifier = identifier
+        }
+
+        @discardableResult
+        public func addContentDocument(_ document: XHTMLContentDocument) -> Self {
+            contentDocuments.append(document)
+            return self
+        }
+
+        @discardableResult
+        public func addContentDocument(id: String, title: String, blocks: [TextBlock], isLinear: Bool = true) -> Self {
+            addContentDocument(.init(id: id, title: title, blocks: blocks, isLinear: isLinear))
+        }
+
+        @discardableResult
+        public func addMetadata(_ entry: MetadataEntry) -> Self {
+            additionalMetadata.append(entry)
+            return self
+        }
+
+        @discardableResult
+        public func addAsset(_ asset: Asset) -> Self {
+            assets.append(asset)
+            return self
+        }
+
+        @discardableResult
+        public func addStylesheet(_ href: String) -> Self {
+            stylesheets.append(href)
+            return self
+        }
+
+        @discardableResult
+        public func setCover(_ cover: Cover?) -> Self {
+            self.cover = cover
+            return self
+        }
+
+        public func build() throws -> EPUB {
+            try EPUB(
+                version: version,
+                title: title,
+                language: language,
+                authors: authors,
+                contentDocuments: contentDocuments,
+                cover: cover,
+                assets: assets,
+                stylesheets: stylesheets,
+                contentsTitle: contentsTitle,
+                notesTitle: notesTitle,
+                identifier: identifier,
+                modifiedAt: modifiedAt,
+                mediaOverlays: mediaOverlays,
+                mediaOverlayMetadata: mediaOverlayMetadata,
+                pageList: pageList,
+                landmarks: landmarks,
+                contributors: contributors,
+                collections: collections,
+                additionalMetadata: additionalMetadata,
+                packageCollections: packageCollections,
+                metadataPrefixes: metadataPrefixes,
+                rendition: rendition,
+                pageProgressionDirection: pageProgressionDirection
+            )
+        }
+    }
+}
