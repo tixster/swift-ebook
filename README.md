@@ -5,9 +5,8 @@
 [![Swift 6.4](https://img.shields.io/badge/Swift-6.4-F05138?logo=swift&logoColor=white)](https://www.swift.org/)
 [![Swift Package Index](https://img.shields.io/badge/Swift%20Package%20Index-swift--ebook-blue)](https://swiftpackageindex.com/tixster/swift-ebook)
 [![Documentation](https://github.com/tixster/swift-ebook/actions/workflows/docs.yml/badge.svg)](https://tixster.github.io/swift-ebook/documentation/)
-[![Platforms](https://img.shields.io/badge/Platforms-iOS%2014%2B%20%7C%20macOS%2011%2B%20%7C%20Mac%20Catalyst%2014%2B%20%7C%20tvOS%2015%2B%20%7C%20watchOS%209%2B%20%7C%20visionOS%201%2B%20%7C%20Linux-blue)](#installation)
+[![Platforms](https://img.shields.io/badge/Platforms-iOS%2015%2B%20%7C%20macOS%2012%2B%20%7C%20Mac%20Catalyst%2015%2B%20%7C%20tvOS%2015%2B%20%7C%20watchOS%209%2B%20%7C%20visionOS%201%2B%20%7C%20Linux-blue)](#installation)
 [![SPM](https://img.shields.io/badge/SPM-compatible-brightgreen)](Package.swift)
-[![License: MIT](https://img.shields.io/badge/License-MIT-lightgrey)](LICENSE)
 
 Read, create, edit, and convert EPUB 2, EPUB 3, and FictionBook 2 books in Swift.
 Use `EBOOK` to author a book once and export it to both formats. Use `EPUB`
@@ -306,8 +305,7 @@ against the final structure.
 ## Documentation and tests
 
 Open the package in Xcode and choose **Product → Build Documentation** to browse
-the guides and API reference. The package also configures DocC generation
-for all four modules through [Swift Package Index](.spi.yml).
+the guides and API reference.
 
 Run the tests in both trait configurations.
 
