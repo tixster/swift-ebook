@@ -52,6 +52,24 @@ extension PublicationMediaType {
             default: break
             }
         }
+        if matches("OggS"), bytes.count > 26 {
+            let packet = data.dropFirst(27 + Int(bytes[26]))
+            if packet.starts(with: "OpusHead".utf8) || packet.starts(with: [1] + "vorbis".utf8) { return .oggAudio }
+            if packet.starts(with: [128] + "theora".utf8) { return .oggVideo }
+        }
+        if bytes.starts(with: [0x1A, 0x45, 0xDF, 0xA3]),
+            data.prefix(256).range(of: Data([0x42, 0x82, 0x84] + "webm".utf8)) != nil
+        {
+            return .webmVideo
+        }
+        if bytes.count >= 4, bytes[0] == 0xFF {
+            if bytes[1] & 0xF6 == 0xF0, (bytes[2] >> 2) & 0x0F < 13 { return .aac }
+            if bytes[1] & 0xE6 == 0xE2, bytes[1] & 0x18 != 0x08,
+                bytes[2] & 0xF0 != 0xF0, bytes[2] & 0x0C != 0x0C
+            {
+                return .mp3
+            }
+        }
         if matches("wOFF") { return .woff }
         if matches("wOF2") { return .woff2 }
         if matches("OTTO") { return .openType }

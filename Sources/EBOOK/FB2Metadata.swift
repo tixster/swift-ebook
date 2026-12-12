@@ -27,7 +27,8 @@ enum FB2Metadata {
         let authors = metadata.contributors.filter { $0.roles.contains(.author) || ($0.isCreator && $0.roles.isEmpty) }
         let translators = metadata.contributors.filter { $0.roles.contains(.translator) }
         let annotations = metadata[.description].flatMap { $0.components(separatedBy: .newlines) }
-        let cover = book.coverResourceID.flatMap { conversion.image(resourceID: $0) }
+        var cover = book.coverResourceID.flatMap { conversion.image(resourceID: $0) }
+        for key in ["alt", "title", "id"] { cover?.attributes[key] = book.coverAttributes[key] }
         var titleFields: [Element?] = (genres.isEmpty ? ["unrecognised"] : genres).map { Element("genre", text: $0) }
         titleFields +=
             authors.isEmpty

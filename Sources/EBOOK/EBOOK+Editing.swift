@@ -13,6 +13,8 @@ extension EBOOK {
         try checkAvailability(id: chapter.id, path: chapter.path)
         var copy = self
         copy.documents.append(chapter)
+        try copy.linkStylesheets(in: copy.documents.count - 1)
+        try copy.resolveContent(in: copy.documents.count - 1)
         if chapter.readingOrder == .linear, !copy.navigation.isEmpty {
             let target = PublicationURL.href(for: chapter.path)
             copy.navigation.append(.init(title: chapter.title, target: target))
@@ -66,6 +68,7 @@ extension EBOOK {
             }
             try checkAvailability(id: chapter.id, path: chapter.path, ignoringDocumentAt: index)
         }
+        try copy.resolveContent(in: index)
         if !chapter.path.utf8.elementsEqual(original.path.utf8) || chapter.title != original.title {
             copy.navigation = Self.updatingNavigation(copy.navigation, for: original, with: chapter)
         }
@@ -103,12 +106,14 @@ extension EBOOK {
     public func addingIllustration(
         id: String,
         data: Data,
-        mediaType: MediaType,
+        mediaType: MediaType? = nil,
         path: String? = nil,
         to chapterID: String,
         inElement elementID: String? = nil,
-        alternativeText: String = ""
+        alternativeText: String = "",
+        attributes: [String: String] = [:]
     ) throws -> Self {
+        guard let mediaType = mediaType ?? MediaType.detect(from: data) else { throw Failure.invalidResource(id) }
         let path = path ?? "images/\(id).\(mediaType.fileExtension ?? "img")"
         guard PublicationXML.isNCName(id), mediaType.isImage, !data.isEmpty, Self.isLocalFilePath(path) else {
             throw Failure.invalidResource(id)
@@ -119,15 +124,11 @@ extension EBOOK {
             guard chapter.mediaType == .xhtml, chapter.root.tag == .html,
                 let body = chapter.root[child: .body]
             else { throw Failure.invalidDocument(chapterID) }
-            let image = Node.element(
-                Element(
-                    .img,
-                    attributes: [
-                        "xmlns": XMLNamespace.xhtml,
-                        MarkupAttribute.src.rawValue: PublicationURL.href(for: path, relativeTo: chapter.path), MarkupAttribute.alt.rawValue: alternativeText,
-                    ]
-                )
-            )
+            var attrs = attributes
+            attrs["xmlns"] = XMLNamespace.xhtml
+            attrs[.src] = PublicationURL.href(for: path, relativeTo: chapter.path)
+            attrs[.alt] = alternativeText.isEmpty ? attributes[.alt] ?? "" : alternativeText
+            let image = Node.element(Element(.img, attributes: attrs))
             if let elementID {
                 var contents = body
                 guard contents.editFirstElement(id: elementID, { $0.children.append(image) }) else {
@@ -169,7 +170,7 @@ extension EBOOK {
 
     /// - Parameters:
     ///   - resourceID: Manifest or resource ID used to find the target.
-    public func settingCover(resourceID: String?) throws -> Self {
+    public func settingCover(resourceID: String?, attributes: [String: String] = [:]) throws -> Self {
         if let resourceID {
             guard let resource = resources.first(where: { $0.id.utf8.elementsEqual(resourceID.utf8) }) else {
                 throw Failure.unknownResource(resourceID)
@@ -180,12 +181,13 @@ extension EBOOK {
         }
         var copy = self
         copy.coverResourceID = resourceID
+        copy.coverAttributes = resourceID == nil ? [:] : attributes
         return copy
     }
 }
 
 extension EBOOK {
-    private func checkAvailability(id: String, path: String, ignoringDocumentAt ignoredIndex: Int? = nil) throws {
+    func checkAvailability(id: String, path: String, ignoringDocumentAt ignoredIndex: Int? = nil) throws {
         for (index, document) in documents.enumerated() where index != ignoredIndex {
             if document.id == id { throw Failure.duplicateID(id) }
             if document.path.caseInsensitiveCompare(path) == .orderedSame { throw Failure.duplicatePath(path) }

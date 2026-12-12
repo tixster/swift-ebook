@@ -16,6 +16,25 @@ extension EBOOK.Element: BlockMarkup {
 }
 
 extension EBOOK.Document {
+    /// Builds a standalone chapter. Adding it to a book resolves embedded resources.
+    public init(
+        id: String,
+        title: String,
+        path: String? = nil,
+        language: String? = nil,
+        readingOrder: EBOOK.ReadingOrder = .linear,
+        blocks: [BookBlock]
+    ) throws {
+        self.init(
+            id: id,
+            title: title,
+            path: path,
+            language: language,
+            readingOrder: readingOrder,
+            content: try BlockWriter.nodes(blocks)
+        )
+    }
+
     /// A semantic projection of the current content, including nested sections and inline formatting.
     public var blocks: [BookBlock] { (root[child: .body] ?? root).bookBlocks() }
 
@@ -25,6 +44,45 @@ extension EBOOK.Document {
         var copy = self
         copy.content = try BlockWriter.nodes(blocks)
         return copy
+    }
+}
+
+extension EBOOK {
+    public func addingChapter(
+        id: String,
+        title: String,
+        path: String? = nil,
+        language: String? = nil,
+        readingOrder: EBOOK.ReadingOrder = .linear,
+        blocks: [BookBlock]
+    ) throws -> Self {
+        try addingChapter(
+            id: id,
+            title: title,
+            path: path,
+            language: language,
+            readingOrder: readingOrder,
+            content: BlockWriter.nodes(blocks)
+        )
+    }
+
+    /// Authors a chapter using expressions, loops and conditionals.
+    public func addingChapter(
+        id: String,
+        title: String,
+        path: String? = nil,
+        language: String? = nil,
+        readingOrder: EBOOK.ReadingOrder = .linear,
+        @BookBlockBuilder blocks: () -> [BookBlock]
+    ) throws -> Self {
+        try addingChapter(
+            id: id,
+            title: title,
+            path: path,
+            language: language,
+            readingOrder: readingOrder,
+            blocks: blocks()
+        )
     }
 }
 
@@ -69,7 +127,7 @@ extension EBOOK.Builder {
     }
 }
 
-private enum BlockWriter {
+enum BlockWriter {
     typealias Node = EBOOK.Node
     typealias Element = EBOOK.Element
 
@@ -77,11 +135,13 @@ private enum BlockWriter {
         try blocks.map { .element(try element($0)) }
     }
 
-    private static func inline(_ content: [RichText], insideLink: Bool = false) throws -> [Node] {
+    static func inline(_ content: [RichText], insideLink: Bool = false) throws -> [Node] {
         try content.map { item in
             switch item {
             case let .text(value): return .text(value)
-            case let .noteReference(reference): throw NoteError.requiresBookContext(reference.note.id)
+            case let .noteReference(reference):
+                guard !insideLink else { throw RichTextError.nestedLink }
+                return .note(reference)
             case let .element(value):
                 let tag: MarkupTag
                 var attributes = value.attributes
@@ -129,6 +189,16 @@ private enum BlockWriter {
         case let .heading(level, content):
             guard (1...6).contains(level) else { throw RichTextError.invalidHeadingLevel(level) }
             return Element("h\(level)", children: try inline(content))
+        case let .embeddedImage(data, mediaType, alt, attributes):
+            return Element(asset: .image, data: data, mediaType: mediaType, label: alt, attributes: attributes)
+        case let .audio(data, type, label): return Element(asset: .audio, data: data, mediaType: type, label: label)
+        case let .video(data, type, label): return Element(asset: .video, data: data, mediaType: type, label: label)
+        case let .attachment(data, type, label):
+            return Element(asset: .attachment, data: data, mediaType: type, label: label)
+        case let .attributedImage(source, alt, attributes):
+            var image = try element(.image(source: source, alternativeText: alt))
+            image.attributes.merge(attributes) { original, _ in original }
+            return image
         case let .image(source, alt):
             guard !source.isEmpty else {
                 throw RichTextError.missingAttribute(

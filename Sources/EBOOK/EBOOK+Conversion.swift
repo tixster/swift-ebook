@@ -29,8 +29,9 @@ extension EBOOK {
         case .epub:
             return try ConversionResult(data: data(as: format), warnings: [])
         case let .fb2(container):
-            let projection = try FB2Projection(book: self, reporting: true)
-            let data = try fb2(using: projection).data(container: container)
+            let copy = try resolvingResources()
+            let projection = try FB2Projection(book: copy, reporting: true)
+            let data = try copy.fb2(using: projection).data(container: container)
             return ConversionResult(data: data, warnings: projection.warnings)
         }
     }

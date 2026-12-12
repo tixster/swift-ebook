@@ -9,7 +9,64 @@ The builder and `PublicationMetadata` accept `LanguageTag` and
 `metadata.languageTags` and `metadata.publicationIdentifiers`.
 
 
-## Create illustrated chapters
+## Register chapter resources
+
+You can create a chapter from an array, a result builder or XML nodes.
+The following example uses ordinary Swift arrays.
+
+```swift
+import EBOOK
+import Foundation
+
+func makeGuide(map: Data, voice: Data, clip: Data, pdf: Data, font: Data) throws -> EBOOK {
+    var blocks: [BookBlock] = [.paragraph([.text("Start here."), .footnote("At the north gate.")])]
+    blocks.append(.image(data: map, alternativeText: "Map", attributes: ["class": "wide"]))
+    blocks.append(.audio(data: voice, fallback: "Spoken directions"))
+    blocks.append(.video(data: clip, mediaType: .mp4Video, fallback: "Route preview"))
+    blocks.append(.attachment(data: pdf, label: "Trail guide"))
+
+    let chapter = try EBOOK.Document(id: "route", title: "Route", path: "text/route.xhtml", blocks: blocks)
+    return try EBOOK(metadata: .init(title: "Guide", language: "en"))
+        .addingChapter(chapter)
+        .addingFont(data: font, family: "Guide")
+        .addingStylesheet("body { font-family: Guide } .wide { max-width: 100% }", to: "route")
+        .settingCover(data: map, attributes: ["alt": "Region", "class": "front"])
+}
+```
+
+For a PNG map, the first chapter image gets ID `route-image-1` and path
+`images/route-image-1.png`. Its chapter link is `../images/route-image-1.png`.
+Numbering skips occupied IDs and paths. The cover reuses the same bytes,
+with independent tag attributes. The generated `src` takes precedence over
+a custom value. A nonempty `alternativeText` takes precedence over `alt`.
+
+- Supply `mediaType:` for unrecognized or ambiguous signatures. Detection
+  uses file headers and does not validate the entire payload.
+- Automatic registration reuses local files with identical bytes and media type.
+  Stylesheets are reused in the generated styles directory so relative URLs keep
+  their meaning. Explicitly named illustrations retain their own identity.
+- Use `addingResource(data:mediaType:)` to embed an unlinked file.
+  A font creates a linked stylesheet with an `@font-face` rule. Select its family
+  in your CSS. Omit `to:` to link styles to current and future XHTML chapters.
+- Use `RichText.footnote(_:)` for a short note or `Note.reference()` for rich
+  content. References in the same chapter addition share a numbered entry
+  for each note ID. Notes are stored in a supplementary document.
+- Both `addingChapter` and `editingChapter` resolve pending resources.
+  If you assign documents directly, call `try book.resolvingResources()`
+  to inspect the registered resources before export. Export resolves them on a copy.
+- The builder equivalents are `addChapter`, `addIllustration`, `addResource`,
+  `addFont`, `addStylesheet` and `setCover`. To link an existing image by URL
+  use `BookBlock.image(source:alternativeText:)`.
+
+EPUB includes a non-linear XHTML cover page when cover attributes are supplied.
+FB2 uses its native cover image with supported attributes (`id`, `alt`, `title`).
+Use PNG, JPEG or GIF for images that must display in both formats. FB2 exports
+audio and video as binaries with fallback text or links, without an HTML player.
+FB2 stylesheets apply to the book and reader support for embedded fonts varies.
+
+## Choose an explicit illustration ID
+
+To choose a resource ID for later use as a cover, add the illustration explicitly.
 
 ```swift
 import EBOOK

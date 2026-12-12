@@ -1,8 +1,21 @@
+public import Foundation
+
 /// Portable reading and authoring blocks. Use the original XML for lossless, format-specific edits.
 public indirect enum BookBlock: Equatable, Sendable {
     case heading(level: Int, text: [RichText])
     case paragraph([RichText])
     case image(source: String, alternativeText: String = "")
+    case attributedImage(source: String, alternativeText: String, attributes: [String: String])
+    /// Image bytes to register when adding the chapter to an EBOOK.
+    case embeddedImage(
+        data: Data,
+        mediaType: PublicationMediaType?,
+        alternativeText: String,
+        attributes: [String: String] = [:]
+    )
+    case audio(data: Data, mediaType: PublicationMediaType? = nil, fallback: String = "")
+    case video(data: Data, mediaType: PublicationMediaType? = nil, fallback: String = "")
+    case attachment(data: Data, mediaType: PublicationMediaType? = nil, label: String)
     case quote([BookBlock])
     case poem(stanzas: [[TextBlock]], title: [RichText] = [], authors: [TextBlock] = [])
     case table(rows: [[Cell]], caption: [RichText] = [])
@@ -23,6 +36,30 @@ public indirect enum BookBlock: Equatable, Sendable {
         }
     }
 
+    /// Links an existing image, keeping additional XHTML attributes.
+    public static func image(
+        source: String,
+        alternativeText: String = "",
+        attributes: [String: String]
+    ) -> Self {
+        var extra = attributes
+        extra.removeValue(forKey: "src")
+        let alt = extra.removeValue(forKey: "alt") ?? ""
+        let label = alternativeText.isEmpty ? alt : alternativeText
+        if extra.isEmpty { return .image(source: source, alternativeText: label) }
+        return .attributedImage(source: source, alternativeText: label, attributes: extra)
+    }
+
+    /// Inserts an image at this position with an automatically assigned resource ID and path.
+    public static func image(
+        data: Data,
+        mediaType: PublicationMediaType? = nil,
+        alternativeText: String = "",
+        attributes: [String: String] = [:]
+    ) -> Self {
+        .embeddedImage(data: data, mediaType: mediaType, alternativeText: alternativeText, attributes: attributes)
+    }
+
     public static func paragraph(_ text: String) -> Self { .paragraph([.text(text)]) }
     public static func heading(_ text: String, level: Int = 1) -> Self { .heading(level: level, text: [.text(text)]) }
 
@@ -31,7 +68,8 @@ public indirect enum BookBlock: Equatable, Sendable {
         func lines(_ blocks: [BookBlock]) -> String { blocks.map(\.plainText).joined(separator: "\n") }
         switch self {
         case let .heading(_, content), let .paragraph(content): return text(content)
-        case let .image(_, alt): return alt
+        case let .image(_, alt), let .attributedImage(_, alt, _), let .embeddedImage(_, _, alt, _): return alt
+        case let .audio(_, _, text), let .video(_, _, text), let .attachment(_, _, text): return text
         case let .section(_, blocks), let .quote(blocks): return lines(blocks)
         case let .list(_, items, _): return items.map(lines).joined(separator: "\n")
         case let .code(value): return value
@@ -55,4 +93,11 @@ public enum BookBlockBuilder {
     public static func buildEither(first component: [BookBlock]) -> [BookBlock] { component }
     public static func buildEither(second component: [BookBlock]) -> [BookBlock] { component }
     public static func buildArray(_ components: [[BookBlock]]) -> [BookBlock] { components.flatMap { $0 } }
+}
+
+extension RichText {
+    /// A single-use note. For repeated references, share a Note and use its reference() method.
+    public static func footnote(_ text: String) -> Self {
+        Note(id: "n-" + UUID().uuidString, blocks: [.init(content: [.text(text)])]).reference()
+    }
 }

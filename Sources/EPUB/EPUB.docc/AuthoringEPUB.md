@@ -9,6 +9,40 @@ another `PublicationIdentifier` case. To add an identifier alongside the primary
 one, use `builder.addMetadata(.identifier(.issn("1046-8188")))`.
 
 
+## Use portable chapters and automatic resources
+
+```swift
+import EBOOKCore
+import EPUB
+import Foundation
+
+func illustratedGuide(map: Data, font: Data) throws -> EPUB {
+    let chapter = BookChapter(id: "intro", title: "Introduction", blocks: [
+        .paragraph([.text("Take the trail."), .footnote("Follow the blue markers.")]),
+        .image(data: map, alternativeText: "Trail map")
+    ])
+    return try EPUB(title: "Guide", language: "en", chapters: [chapter])
+        .settingCover(data: map, attributes: ["alt": "Route"])
+        .addingFont(data: font, family: "Guide")
+        .addingStylesheet("body { font-family: Guide }")
+        .addingChapter(id: "end", title: "Arrival", blocks: [.paragraph("Camp here.")])
+}
+```
+
+The same `BookChapter` works with `Builder.addChapter(_:)` and the value method
+`addingChapter(_:)`. Automatic registration shares identical local bytes
+of the same media type. Supply `mediaType:` when detection is ambiguous.
+Use `addingResource(data:mediaType:)` to embed an unlinked file.
+
+EPUB 3 uses audio and video elements. EPUB 2 uses links to embedded
+files. Generated cover pages and chapter images accept XHTML attributes.
+The generated source URL takes precedence over a supplied `src`.
+Use `addingStylesheet(_:to:)` to target one XHTML chapter. Omitting the
+chapter links the stylesheet to current reading chapters and future
+chapters in this editing session. Reopening retains the links already
+written. For a builder, use `addStylesheet(css:)` for CSS content and
+`addStylesheet(_:)` for an existing URL.
+
 ## Generate chapters, navigation, and a cover
 
 ```swift

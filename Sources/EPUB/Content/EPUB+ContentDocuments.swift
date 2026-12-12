@@ -17,6 +17,7 @@ extension EPUB {
         public let isLinear: Bool
         public let viewport: XHTMLViewport?
         fileprivate let includeTitleHeading: Bool
+        var portableContent: [RichText]?
 
         /// Creates a `XHTMLContentDocument` value.
         ///
@@ -90,6 +91,8 @@ extension EPUB {
         public var publicationMediaType: PublicationMediaType { .init(rawValue: mediaType) }
         public let data: Data
         public let alternativeText: String?
+        public internal(set) var attributes: [String: String] = [:]
+        var registeredID: String?
 
         /// Creates a `Cover` value.
         ///
@@ -321,12 +324,18 @@ extension EPUB {
         var guide: [GuideReference] = []
         var coverImageID: String?
         if let cover {
-            let coverID = Self.allocateID("cover-image", used: &ids)
+            let coverID = cover.registeredID ?? Self.allocateID("cover-image", used: &ids)
             let pageID = Self.allocateID("cover-page", used: &ids)
             let page = try Self.coverPage(cover, id: pageID, title: title, language: language, version: version)
-            resources.append(
-                Asset(id: coverID, mediaType: cover.publicationMediaType, source: .file(path: cover.path, data: cover.data))
-            )
+            if cover.registeredID == nil {
+                resources.append(
+                    Asset(
+                        id: coverID,
+                        mediaType: cover.publicationMediaType,
+                        source: .file(path: cover.path, data: cover.data)
+                    )
+                )
+            }
             resources.append(page)
             readingOrder.insert(SpineItem(resourceID: pageID), at: 0)
             coverImageID = coverID
@@ -361,6 +370,7 @@ extension EPUB {
 
 extension EPUB {
     static func documentContent(_ document: XHTMLContentDocument, version: Version) throws -> [RichText] {
+        if let content = document.portableContent { return content }
         let blocks = document.contentBlocks
         let content: [XHTMLDocument.Block] =
             switch (document.includeTitleHeading, blocks.first?.textBlock?.kind) {
@@ -396,14 +406,10 @@ extension EPUB {
         language: String,
         version: Version
     ) throws -> Asset {
-        let image = RichText.element(
-            .init(
-                .image,
-                attributes: [
-                    MarkupAttribute.src.rawValue: EPUBArchive.href(for: cover.path), MarkupAttribute.alt.rawValue: cover.alternativeText ?? title,
-                ]
-            )
-        )
+        var attributes = cover.attributes
+        attributes[.src] = EPUBArchive.href(for: cover.path)
+        attributes[.alt] = cover.alternativeText ?? title
+        let image = RichText.element(.init(.image, attributes: attributes))
         let xhtml = try XHTMLDocument(
             title: title,
             language: language,

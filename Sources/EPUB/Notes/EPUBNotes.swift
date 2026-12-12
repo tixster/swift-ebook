@@ -13,6 +13,10 @@ struct EPUBNotes {
                 if case let .file(path, _) = asset.source { return path }
                 return nil
             } + (cover.map { [$0.path] } ?? [])
+        self.init(documentContent: documentContent, paths: paths)
+    }
+
+    init(documentContent: [[RichText]], paths: [String]) {
         let occupied = Set(
             paths.map { $0.folding(options: .caseInsensitive, locale: Locale(identifier: "en_US_POSIX")) }
         )
@@ -69,7 +73,12 @@ struct EPUBNotes {
             let backlinks: [RichText] = entry.backlinks.enumerated().flatMap { index, href -> [RichText] in
                 let label = entry.backlinks.count == 1 ? "↩" : "↩ \(index + 1)"
                 let link = RichText.element(
-                    .init(.link, children: [.text(label)], attributes: [MarkupAttribute.href.rawValue: href], linkRole: .backlink)
+                    .init(
+                        .link,
+                        children: [.text(label)],
+                        attributes: [MarkupAttribute.href.rawValue: href],
+                        linkRole: .backlink
+                    )
                 )
                 return index == 0 ? [link] : [.text(" "), link]
             }

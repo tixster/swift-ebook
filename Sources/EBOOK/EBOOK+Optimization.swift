@@ -33,11 +33,11 @@ extension EBOOK {
 
     /// Runs only the requested passes on a copy. Inspect the report before writing the result.
     public func optimized(options: OptimizationOptions) throws -> OptimizationResult {
-        var copy = self
+        var copy = try resolvingResources()
         var report = OptimizationReport()
-        report.originalBytes = try payloadBytes()
+        report.originalBytes = try copy.payloadBytes()
         if options.contains(.cleanMarkup) {
-            for i in copy.documents.indices where documents[i].mediaType == .xhtml {
+            for i in copy.documents.indices where copy.documents[i].mediaType == .xhtml {
                 copy.documents[i].root.cleanMarkup(count: &report.cleanedNodes)
             }
         }

@@ -10,6 +10,8 @@ public struct EBOOK: Sendable {
     public var navigation: [NavigationItem]
     public var coverResourceID: String?
 
+    public internal(set) var coverAttributes: [String: String] = [:]
+    var globalStylesheetIDs: [String] = []
     let generatedIdentifier = "urn:uuid:" + UUID().uuidString.lowercased()
 
     /// Creates a `EBOOK` value.

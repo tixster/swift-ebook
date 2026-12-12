@@ -116,7 +116,11 @@ extension BlockMarkup {
                 case .image, .img:
                     flush()
                     if let source = node.imageSource {
-                        result.append(.image(source: source, alternativeText: node.attributes[.alt] ?? ""))
+                        if node.tag == .img {
+                            result.append(.image(source: source, attributes: node.attributes))
+                        } else {
+                            result.append(.image(source: source, alternativeText: node.attributes[.alt] ?? ""))
+                        }
                     }
                 case .section:
                     flush()

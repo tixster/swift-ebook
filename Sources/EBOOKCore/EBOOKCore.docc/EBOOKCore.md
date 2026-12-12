@@ -32,6 +32,8 @@ and ``LinkDiagnostic`` to inspect broken internal references.
 
 ### Content and markup
 
+- ``BookChapter``
+- ``BookAssetError``
 - ``BookBlock``
 - ``BookBlockBuilder``
 - ``MarkupTag``

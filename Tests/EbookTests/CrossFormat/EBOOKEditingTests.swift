@@ -161,3 +161,69 @@ func typedEbookFieldsRoundTripThroughAnEPUB() throws {
     #expect(reopened.resources.first { $0.id == "map" }?.properties == [.coverImage])
     #expect(reopened.resources.first { $0.id == "custom" }?.mediaType == customType)
 }
+
+@Test
+func chapterImagesRegisterInReadingOrderAndExportToBothFormats() throws {
+    let png = Data([1, 2])
+    let jpeg = Data([3, 4])
+    let book = try EBOOK.Builder(title: "Book", authors: ["Author"], language: .english)
+        .addChapter(id: "route", title: "Route", path: "text/part/route.xhtml") {
+            BookBlock.paragraph("Before")
+            BookBlock.image(data: png, mediaType: .png, alternativeText: "Map")
+            BookBlock.quote([.image(data: jpeg, mediaType: .jpeg, alternativeText: "Peak")])
+        }
+        .build()
+
+    #expect(book.resources.map(\.id) == ["route-image-1", "route-image-2"])
+    #expect(book.resources.first?.source == .file(path: "images/route-image-1.png", data: png))
+    #expect(book.resources.last?.source == .file(path: "images/route-image-2.jpg", data: jpeg))
+    #expect(
+        book.documents.first?.blocks == [
+            .paragraph("Before"),
+            .image(source: "../../images/route-image-1.png", alternativeText: "Map"),
+            .quote([.image(source: "../../images/route-image-2.jpg", alternativeText: "Peak")]),
+        ]
+    )
+    let epub = try EPUB(data: book.data(as: .epub), linkValidation: .onOpen)
+    #expect(try epub.resourceData(id: "route-image-2") == jpeg)
+    let fb2 = try book.fb2()
+    #expect(fb2.imageReferences.contains("#route-image-1"))
+    #expect(try fb2.resourceData(id: "route-image-1") == png)
+}
+
+@Test
+func chapterImagesSkipOccupiedIDsAndPathsAndRollBackOnFailure() throws {
+    let builder = EBOOK.Builder(title: "Book")
+    let bytes = Data([1])
+    try builder.addChapter(id: "intro-image-1", title: "Other")
+        .addIllustration(
+            id: "old",
+            data: Data([2]),
+            mediaType: .png,
+            path: "Images/INTRO-image-2.png",
+            to: "intro-image-1"
+        )
+
+    #expect(throws: EBOOK.Failure.invalidResource("intro-image-4")) {
+        try builder.addChapter(
+            id: "intro",
+            title: "Invalid",
+            content: [
+                .image(data: bytes, mediaType: .png),
+                .image(data: Data(), mediaType: .png),
+            ]
+        )
+    }
+    #expect(builder.build().resources.map(\.id) == ["old"])
+    let book = try builder.addChapter(
+        id: "intro",
+        title: "Introduction",
+        content: [
+            .element(.init("p", children: [.image(data: bytes, mediaType: .png)]))
+        ]
+    ).build()
+    #expect(book.resources.map(\.id) == ["old", "intro-image-3"])
+    #expect(
+        book.documents.last?.content.first?.element?.elements.first?.attributes["src"] == "images/intro-image-3.png"
+    )
+}

@@ -47,12 +47,31 @@ final class FB2Projection {
             let bodyID = document.root[child: .body]?.id
             let sectionID = EBOOK.allocateID(Self.validID(bodyID ?? document.id, fallback: "section"), used: &used)
             var anchors: [[UInt8]: String] = [:]
-            for rawID in document.root.descendants().compactMap(\.id) {
+            let elements = document.root.descendants()
+            for rawID in elements.compactMap(\.id) {
                 let key = Array(rawID.utf8)
                 guard anchors[key] == nil else { continue }
                 anchors[key] =
                     rawID == bodyID
                     ? sectionID : EBOOK.allocateID(Self.validID(rawID, fallback: "anchor"), used: &used)
+            }
+            // FB2 links cannot carry IDs. Return to the paragraph containing the reference.
+            for paragraph in elements where paragraph.tag == .p {
+                var target = paragraph.id.flatMap { anchors[Array($0.utf8)] }
+                for child in paragraph.elements {
+                    if child.tag == .br {
+                        target = nil
+                        continue
+                    }
+                    for element in child.descendants() {
+                        guard let id = element.id else { continue }
+                        let key = Array(id.utf8)
+                        if target == nil { target = anchors[key] }
+                        if element.tag == .a && element.attributes[.epubType] == "noteref" {
+                            anchors[key] = target
+                        }
+                    }
+                }
             }
             documentLinks[document.path] = .init(sectionID: sectionID, anchors: anchors)
         }

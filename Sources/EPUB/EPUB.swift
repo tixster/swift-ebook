@@ -11,6 +11,7 @@ import ZIPFoundation
 /// An EPUB 2 or EPUB 3 package with lazy access to its archive resources.
 /// Copies can be edited independently.
 public struct EPUB: Sendable {
+    var automaticStyleIDs: [String] = []
     public let version: Version
     public let packagePath: String
     public let packagePaths: [String]
@@ -547,8 +548,12 @@ public struct EPUB: Sendable {
             )
         }
         let editor = try Editor(
-            version: version, packagePath: packagePath, packageData: snapshot.packageData,
-            navigationPath: snapshot.navigationPath, protectedPaths: Set(protections.keys), sharedPaths: snapshot.sharedPaths
+            version: version,
+            packagePath: packagePath,
+            packageData: snapshot.packageData,
+            navigationPath: snapshot.navigationPath,
+            protectedPaths: Set(protections.keys),
+            sharedPaths: snapshot.sharedPaths
         )
         try changes(editor)
         let output = try Archive(accessMode: .create)
@@ -557,12 +562,17 @@ public struct EPUB: Sendable {
             let encrypted = Set(protections.compactMap { path, protection in protection == .external ? path : nil })
             try archive.copy(to: output, replacing: patch.replacements, removing: patch.removed, storing: encrypted)
         }
-        let result = try EPUB(
-            archive: output, packagePath: packagePath, mode: .strict, linkValidation: .onOpen,
-            fixedLayoutValidation: .onOpen, mediaOverlayValidation: .onOpen
+        var result = try EPUB(
+            archive: output,
+            packagePath: packagePath,
+            mode: .strict,
+            linkValidation: .onOpen,
+            fixedLayoutValidation: .onOpen,
+            mediaOverlayValidation: .onOpen
         )
         guard try !result.tableOfContents().isEmpty else { throw Failure.invalidNavigationDocument }
         try result.validatePackageCollectionLinks()
+        result.automaticStyleIDs = automaticStyleIDs
         return result
     }
 

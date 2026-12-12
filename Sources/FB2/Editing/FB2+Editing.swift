@@ -373,3 +373,38 @@ extension FB2 {
         }
     }
 }
+
+extension FB2.Editor {
+    func reserveIDs(in assets: BookAssets) {
+        for id in Self.identifiers(in: document.root) { assets.reserve(id) }
+    }
+
+    func install(_ assets: BookAssets) throws {
+        var writer = FB2ContentWriter()
+        for item in assets.additions {
+            try writer.attachment(.init(id: item.id, mediaType: item.type, data: item.data))
+        }
+        for binary in writer.binaries { document.root.insertChild(try Self.element(binary)) }
+    }
+
+    func appendImage(_ block: FB2.Section.Block, in id: String) throws {
+        guard let section = document.root.path(to: { $0.isFB2(.section) && $0.matchesID(id) })?.last else {
+            throw BookAssetError.invalidChapter(id)
+        }
+        var writer = FB2ContentWriter()
+        let paragraph = try writer.block(block)
+        let markup = section.first(.section) == nil ? paragraph : "<section>\(paragraph)</section>"
+        section.insertChild(try Self.element(markup))
+    }
+
+    func installCSS(_ css: String) throws {
+        guard !document.root.all(.stylesheet).contains(where: { $0.text == css && $0.attributes["type"] == "text/css" })
+        else { return }
+        let markup = try RichTextXML.element(
+            .stylesheet,
+            attributes: ["type": "text/css"],
+            content: PublicationXML.escape(css)
+        )
+        document.root.insertChild(try Self.element(markup), before: document.root.first("description"))
+    }
+}

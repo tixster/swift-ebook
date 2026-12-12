@@ -116,6 +116,30 @@ extension EBOOK {
     ///   - version: Format version to use.
     ///   - modifiedAt: Modification timestamp to record in the EPUB package.
     public func epub(version: EPUB.Version = .epub3, modifiedAt: Date = .now) throws -> EPUB {
+        var copy = try resolvingResources()
+        if !coverAttributes.isEmpty, let coverResourceID,
+            let cover = resources.first(where: { $0.id == coverResourceID }),
+            case let .file(path, _) = cover.source
+        {
+            let page = try copy.availableLocation(prefix: "cover-page", directory: "text", ext: "xhtml")
+            var attrs = coverAttributes
+            attrs[.src] = PublicationURL.href(for: path, relativeTo: page.path)
+            attrs[.alt] = attrs[.alt] ?? metadata.title ?? ""
+            let document = Document(
+                id: page.id,
+                title: metadata.title ?? "Cover",
+                path: page.path,
+                language: metadata.language,
+                readingOrder: .nonLinear,
+                content: [.element(.init(.img, attributes: attrs))]
+            )
+            copy.documents.insert(document, at: 0)
+            try copy.linkStylesheets(in: 0)
+        }
+        return try copy.makeEPUB(version: version, modifiedAt: modifiedAt)
+    }
+
+    private func makeEPUB(version: EPUB.Version, modifiedAt: Date) throws -> EPUB {
         let title = try requiredTitle()
         let language = metadata.language ?? "und"
         let identifier = metadata.identifier ?? generatedIdentifier
@@ -283,10 +307,14 @@ extension EBOOK {
                     .element(
                         Element(
                             "navPoint",
-                            attributes: [MarkupAttribute.id.rawValue: "ebook-nav-\(count)", "playOrder": String(count)],
+                            attributes: [
+                                MarkupAttribute.id.rawValue: "ebook-nav-\(count)", "playOrder": String(count),
+                            ],
                             children: [
                                 .element(Element("navLabel", children: [.element(Element("text", text: item.title))])),
-                                .element(Element("content", attributes: [MarkupAttribute.src.rawValue: relative(target)])),
+                                .element(
+                                    Element("content", attributes: [MarkupAttribute.src.rawValue: relative(target)])
+                                ),
                             ] + item.children.flatMap(point)
                         )
                     )

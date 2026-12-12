@@ -253,7 +253,9 @@ extension EPUB {
             let nextPath = nextID.flatMap(xhtmlManifestItem).flatMap(location)
             let item = try Self.element(
                 "item",
-                attributes: [MarkupAttribute.id.rawValue: id, MarkupAttribute.href.rawValue: href, "media-type": MediaType.xhtml]
+                attributes: [
+                    MarkupAttribute.id.rawValue: id, MarkupAttribute.href.rawValue: href, "media-type": MediaType.xhtml,
+                ]
             )
             let itemref = try Self.element(
                 "itemref",
@@ -603,6 +605,199 @@ extension EPUB {
                 element.setAttribute("xmlns", to: element.namespace ?? "")
             }
             return element
+        }
+    }
+}
+
+extension EPUB.Editor {
+    func registry(for book: EPUB) -> BookAssets {
+        let registry = BookAssets()
+        func reserve(_ element: PublicationXML.Element) {
+            if let id = element.attributes[.id] { registry.reserve(id) }
+            for child in element.elements { reserve(child) }
+        }
+        reserve(package.root)
+        for item in book.resources {
+            guard case let .archive(path) = item.location else { continue }
+            let relative = EPUBArchive.href(for: path, relativeTo: packagePath).removingPercentEncoding ?? path
+            registry.reserve(item.id, path: relative)
+            if !protectedPaths.contains(path) {
+                registry.include(item.id, path: relative, type: item.publicationMediaType) {
+                    try book.resourceData(id: item.id)
+                }
+            }
+        }
+        return registry
+    }
+
+    private func archivePath(_ relative: String) throws -> String {
+        guard let path = EPUBArchive.resolve(EPUBArchive.href(for: relative), relativeTo: packagePath),
+            EPUBPackageWriter.isResourcePath(path)
+        else { throw EPUB.CreationError.invalidPath(relative) }
+        return path
+    }
+
+    private func addFile(id: String, path: String, type: PublicationMediaType, data: Data) throws {
+        guard let manifest else { throw Failure.missingElement("manifest") }
+        let absolute = try archivePath(path)
+        guard !manifest.all("item", in: Self.opf).contains(where: { location(of: $0) == absolute }) else {
+            throw EPUB.CreationError.duplicatePath(absolute)
+        }
+        let element = try Self.element(
+            "item",
+            attributes: ["id": id, "href": EPUBArchive.href(for: path), "media-type": type.rawValue]
+        )
+        manifest.insertChild(element)
+        replacements[absolute] = data
+        newPaths.insert(absolute)
+    }
+
+    func install(_ assets: BookAssets) throws {
+        for file in assets.additions { try addFile(id: file.id, path: file.path, type: file.type, data: file.data) }
+    }
+
+    private func unusedID(_ base: String) -> String {
+        var id = base
+        while package.root.path(to: { $0.matchesID(id) }) != nil { id += "-" }
+        return id
+    }
+
+    func insertChapter(_ document: EPUB.XHTMLContentDocument, stylesheets: [String]) throws {
+        try Self.requireValue(document.title, field: "document title")
+        let content = try EPUB.documentContent(document, version: version)
+        let paths =
+            manifest?.all("item", in: Self.opf).compactMap { $0.attributes[.href]?.removingPercentEncoding } ?? []
+        var notes = EPUBNotes(documentContent: [content], paths: paths)
+        let language = primaryValue(.language) ?? "und"
+        let xhtml = try EPUB.makeXHTML(
+            document,
+            content: notes.replacingReferences(in: content, from: document.href),
+            language: language,
+            stylesheets: stylesheets,
+            version: version
+        )
+        try insertXHTML(id: document.id, navigationLabel: document.title, document: xhtml)
+        if !notes.isEmpty {
+            let id = unusedID("footnotes")
+            let asset = try notes.asset(
+                id: id,
+                title: "Notes",
+                language: language,
+                stylesheets: stylesheets,
+                version: version
+            )
+            guard case let .file(path, bytes) = asset.source else { throw Failure.missingElement("notes") }
+            try addFile(id: id, path: path, type: .xhtml, data: bytes)
+            spine?.insertChild(try Self.element("itemref", attributes: ["idref": id, "linear": "no"]))
+        }
+    }
+
+    func appendImage(
+        _ file: BookAssets.File,
+        in id: String,
+        alt: String,
+        attributes: [String: String],
+        book: EPUB
+    ) throws {
+        let path = try contentDocumentPath(id)
+        let xml = try PublicationXML(data: book.resourceData(id: id))
+        guard let body = xml.root.first(.body, in: XMLNamespace.xhtml) else { throw Failure.missingElement("body") }
+        var attrs = attributes
+        attrs[.src] = EPUBArchive.href(for: try archivePath(file.path), relativeTo: path)
+        attrs[.alt] = alt.isEmpty ? attributes[.alt] ?? "" : alt
+        let image = try RichTextXML.element(.img, attributes: attrs, content: nil)
+        let markup = try RichTextXML.element(.p, attributes: ["xmlns": XMLNamespace.xhtml], content: image)
+        body.insertChild(try PublicationXML(data: Data(markup.utf8)).root)
+        try replaceResourceData(id: id, with: xml.serialized())
+    }
+
+    func linkStyle(_ file: BookAssets.File, in id: String, book: EPUB) throws {
+        let source = try contentDocumentPath(id)
+        let xml = try PublicationXML(data: book.resourceData(id: id))
+        guard let head = xml.root.first(.head, in: XMLNamespace.xhtml) else { throw Failure.missingElement("head") }
+        let path = try archivePath(file.path)
+        let href = EPUBArchive.href(for: path, relativeTo: source)
+        if head.all(.link, in: XMLNamespace.xhtml).contains(where: {
+            $0.attributes["rel"] == "stylesheet" && $0.attributes[.href] == href
+        }) {
+            return
+        }
+        let markup = try RichTextXML.element(
+            .link,
+            attributes: [
+                "xmlns": XMLNamespace.xhtml,
+                "rel": "stylesheet", "type": "text/css", "href": href,
+            ],
+            content: nil
+        )
+        head.insertChild(try PublicationXML(data: Data(markup.utf8)).root)
+        try replaceResourceData(id: id, with: xml.serialized())
+    }
+
+    func designateCover(_ file: BookAssets.File, attributes: [String: String], book: EPUB) throws {
+        guard let metadata, let manifest, let spine else { throw Failure.missingElement("metadata, manifest or spine") }
+        let parent = metadata.first("x-metadata", in: Self.opf) ?? metadata
+        let entries = parent.all(.meta, in: Self.opf).filter { $0.attributes[.name] == "cover" }
+        if entries.isEmpty {
+            parent.insertChild(try Self.element("meta", attributes: ["name": "cover", "content": file.id]))
+        }
+        for entry in entries { entry.setAttribute("content", to: file.id) }
+        if version == .epub3 {
+            for item in manifest.all("item", in: Self.opf) {
+                var values = (item.attributes["properties"] ?? "").split(whereSeparator: \.isWhitespace).filter {
+                    $0 != "cover-image"
+                }
+                if item.matchesID(file.id) { values.append("cover-image") }
+                item.setAttribute("properties", to: values.isEmpty ? nil : values.joined(separator: " "))
+            }
+        }
+        var attrs = attributes
+        attrs["alt"] = attrs["alt"] ?? book.title ?? "Cover"
+        let imagePath = try archivePath(file.path)
+        let knownPage = book.resources.first {
+            $0.id.hasPrefix("cover-page") && $0.mediaType == MediaType.xhtml && $0.href.hasSuffix("cover.xhtml")
+        }
+        if let page = knownPage, case let .archive(path) = page.location {
+            let xml = try PublicationXML(data: book.resourceData(id: page.id))
+            if let old = book.coverImage, case let .archive(oldPath) = old.location,
+                let image = xml.root.path(to: { node in
+                    guard node.matches(.img, in: XMLNamespace.xhtml), let src = node.attributes[.src] else {
+                        return false
+                    }
+                    return Self.localPath(src, relativeTo: path) == oldPath
+                })?.last
+            {
+                attrs["src"] = EPUBArchive.href(for: imagePath, relativeTo: path)
+                for (key, value) in attrs {
+                    guard PublicationXML.isQualifiedName(key) else { throw RichTextError.invalidAttributeName(key) }
+                    image.setAttribute(key, to: value)
+                }
+                try replaceResourceData(id: page.id, with: xml.serialized())
+                return
+            }
+        }
+        let id = unusedID("cover-page")
+        var path = "cover.xhtml"
+        let paths = Set(manifest.all("item", in: Self.opf).compactMap { $0.attributes[.href]?.lowercased() })
+        while paths.contains(path) { path = "new-" + path }
+        attrs["src"] = EPUBArchive.href(for: imagePath, relativeTo: try archivePath(path))
+        let image = RichText.element(.init(.image, attributes: attrs))
+        let page = try EPUB.XHTMLDocument(
+            title: book.title ?? "Cover",
+            language: book.languages.first ?? "und",
+            blocks: [TextBlock(content: [image])],
+            version: version
+        )
+        try addFile(id: id, path: path, type: .xhtml, data: page.data)
+        spine.insertChild(try Self.element("itemref", attributes: ["idref": id]), before: spineItems.first)
+        if version == .epub2 {
+            let guide = try package.root.first("guide", in: Self.opf) ?? Self.element("guide", attributes: [:])
+            if package.root.first("guide", in: Self.opf) == nil { package.root.insertChild(guide) }
+            if let entry = guide.all("reference", in: Self.opf).first(where: { $0.attributes["type"] == "cover" }) {
+                entry.setAttribute("href", to: path)
+            } else {
+                guide.insertChild(try Self.element("reference", attributes: ["type": "cover", "href": path]))
+            }
         }
     }
 }

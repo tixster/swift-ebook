@@ -355,3 +355,32 @@ private func makeEPUB(
         ] + extras
     return try makeEPUBArchive(entries.filter { !omit.contains($0.0) }.map { ($0.0, Data($0.1.utf8)) })
 }
+
+@Test func addingPortableChaptersPreservesNestedPackageAndReusesExternalFolder() throws {
+    let source = try EPUB(data: makeEPUB())
+    let svg = try source.resourceData(id: "cover")
+    let revised =
+        try source
+        .addingChapter(
+            id: "next",
+            title: "Next",
+            blocks: [
+                .image(data: svg, attributes: ["class": "map"]),
+                .paragraph([.text("Read"), .footnote("Reference")]),
+            ]
+        )
+        .addingIllustration(data: Data([255, 216, 255]), to: "ch1")
+        .addingStylesheet(".map { width: 80% }", to: "ch1")
+    let reopened = try EPUB(data: revised.data(), linkValidation: .onOpen)
+    #expect(reopened.packagePath == source.packagePath)
+    #expect(reopened.titles == source.titles)
+    #expect(reopened.contributors == source.contributors)
+    #expect(reopened.coverImage?.id == "cover")
+    #expect(reopened.resources.filter { $0.publicationMediaType == .svg }.count == 1)
+    let added = String(decoding: try reopened.resourceData(id: "next"), as: UTF8.self)
+    #expect(added.contains("src=\"../art/caf%C3%A9.svg\""))
+    let original = String(decoding: try reopened.resourceData(id: "ch1"), as: UTF8.self)
+    #expect(original.contains("src=\"../images/ch1-image-1.jpg\""))
+    #expect(original.contains("href=\"../styles/style-1.css\""))
+    #expect(try reopened.tableOfContents().first?.children.first?.title == "Первая глава")
+}

@@ -13,6 +13,18 @@ extension EBOOK {
         /// An XML processing instruction with a target and data.
         case processingInstruction(target: String, data: String)
 
+        /// Registers an image when this node is added to a chapter through the book or builder.
+        public static func image(
+            data: Data,
+            mediaType: MediaType? = nil,
+            alternativeText: String = "",
+            attributes: [String: String] = [:]
+        ) -> Self {
+            .element(
+                Element(asset: .image, data: data, mediaType: mediaType, label: alternativeText, attributes: attributes)
+            )
+        }
+
         public var element: Element? {
             if case let .element(element) = self { element } else { nil }
         }
@@ -32,6 +44,23 @@ extension EBOOK {
         public var name: String
         public var attributes: [String: String]
         public var children: [Node]
+        indirect enum Pending: Equatable, Sendable {
+            case asset(AssetKind, Data, MediaType?)
+            case note(NoteReference)
+        }
+        var pending: Pending?
+
+        init(asset: AssetKind, data: Data, mediaType: MediaType?, label: String, attributes: [String: String] = [:]) {
+            switch asset {
+            case .image:
+                self.init(.img, attributes: attributes)
+                self.attributes[.alt] = label.isEmpty ? attributes[.alt] ?? "" : label
+            case .audio, .video:
+                self.init(asset.rawValue, text: label, attributes: ["controls": "controls"])
+            case .attachment: self.init(.a, text: label)
+            }
+            pending = .asset(asset, data, mediaType)
+        }
 
         /// Creates a `Element` value.
         ///
@@ -97,6 +126,7 @@ extension EBOOK.Element {
     }
 
     func markup() throws -> String {
+        guard pending == nil else { throw EBOOK.Failure.invalidResource(name) }
         let contents = try children.map { try $0.markup() }.joined()
         return try RichTextXML.element(name, attributes: attributes, content: contents)
     }

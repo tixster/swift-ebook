@@ -259,6 +259,64 @@ let epub = try EPUB(version: .epub3, title: "Field Notes", language: .english,
                     contentDocuments: [chapter])
 ```
 
+### Share chapter arrays across native formats
+
+```swift
+import EBOOK
+import EBOOKCore
+import EPUB
+import FB2
+import Foundation
+
+func makeEditions(map: Data) throws -> (EBOOK, EPUB, FB2) {
+    let chapters = [
+        BookChapter(id: "intro", title: "Introduction", blocks: [
+            .paragraph("Follow the ridge."),
+            .image(data: map, attributes: ["alt": "Trail map", "class": "wide"])
+        ])
+    ]
+    let book = try EBOOK(metadata: .init(title: "Guide", language: "en"), chapters: chapters)
+    let epub = try EPUB(title: "Guide", language: "en", chapters: chapters)
+    let fb2 = try FB2(title: "Guide", language: "en", authors: [.init(nickname: "Alex")], chapters: chapters)
+    return (book, epub, fb2)
+}
+```
+
+All three types accept `addingChapter(_:)` and `addingChapter(id:title:blocks:)`.
+They return a new value. The native methods edit the selected EPUB package
+or FictionBook XML directly. Each builder also accepts `addChapter(_:)` and
+`addChapter(id:title:blocks:)`. Use `addingIllustration(data:to:)` to append
+an image to an existing chapter.
+
+### Add resources without a builder
+
+```swift
+import EBOOK
+import Foundation
+
+func fieldGuide(cover: Data, maps: [Data], font: Data) throws -> EBOOK {
+    var blocks: [BookBlock] = [
+        .paragraph([.text("Follow the ridge."), .footnote("Check the trail markers.")])
+    ]
+    for map in maps {
+        blocks.append(.image(data: map, alternativeText: "Trail map",
+                             attributes: ["class": "map", "width": "640"]))
+    }
+
+    return try EBOOK(metadata: .init(title: "Field Notes", language: "en"))
+        .settingCover(data: cover, attributes: ["class": "cover", "alt": "The ridge"])
+        .addingFont(data: font, family: "Guide")
+        .addingStylesheet("body { font-family: Guide } .map { max-width: 100% }")
+        .addingChapter(id: "route", title: "The route", path: "text/route.xhtml", blocks: blocks)
+}
+```
+
+You can also create a standalone `try EBOOK.Document(id: "route", title: "Route", blocks: blocks)`
+and pass it to `book.addingChapter(_:)`. Both `blocks:` and `content:` arrays accept
+`.image(data:)`, `.audio(data:)`, `.video(data:)` and `.attachment(data:label:)`.
+See [authoring and conversion](Sources/EBOOK/EBOOK.docc/AuthoringAndConversion.md)
+for detection, file reuse, format differences and the matching builder methods.
+
 ### Add publication metadata, a cover, and an illustration
 
 ```swift

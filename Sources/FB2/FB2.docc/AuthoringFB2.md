@@ -2,6 +2,37 @@
 
 Build sections, notes, metadata, and embedded resources together.
 
+## Use portable chapters and automatic resources
+
+```swift
+import EBOOKCore
+import FB2
+import Foundation
+
+func illustratedGuide(map: Data, font: Data) throws -> FB2 {
+    let chapter = BookChapter(id: "intro", title: "Introduction", blocks: [
+        .paragraph([.text("Take the trail."), .footnote("Follow the blue markers.")]),
+        .image(data: map, alternativeText: "Trail map")
+    ])
+    return try FB2(title: "Guide", language: "en", authors: [.init(nickname: "Alex")], chapters: [chapter])
+        .settingCover(data: map, attributes: ["alt": "Route"])
+        .addingFont(data: font, family: "Guide")
+        .addingStylesheet("body { font-family: Guide }")
+        .addingChapter(id: "end", title: "Arrival", blocks: [.paragraph("Camp here.")])
+}
+```
+
+The same `BookChapter` works with `Builder.addChapter(_:)` and the value method
+`addingChapter(_:)`. Automatic registration shares identical local bytes
+of the same media type. Supply `mediaType:` when detection is ambiguous.
+Use `addingResource(data:mediaType:)` to embed an unlinked file.
+
+FB2 stores resource bytes as binaries. Images use local fragment links,
+and audio, video and attachments appear as links with text labels. Use
+`alt` and `xlink:type` on cover images. XHTML layout attributes such as
+`class` are ignored. Stylesheets apply to the book. Embedded font support
+depends on the reading app. Lists become numbered or bulleted paragraphs.
+
 ```swift
 import EBOOKCore
 import FB2

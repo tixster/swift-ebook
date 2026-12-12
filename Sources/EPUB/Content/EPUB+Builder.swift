@@ -138,7 +138,7 @@ extension EPUB {
         }
 
         public func build() throws -> EPUB {
-            try EPUB(
+            var result = try EPUB(
                 version: version,
                 title: title,
                 language: language,
@@ -163,6 +163,13 @@ extension EPUB {
                 rendition: rendition,
                 pageProgressionDirection: pageProgressionDirection
             )
+            result.automaticStyleIDs = assets.compactMap { asset in
+                guard case let .file(path, _) = asset.source, asset.mediaType == .css,
+                    stylesheets.contains(EPUBArchive.href(for: path))
+                else { return nil }
+                return asset.id
+            }
+            return result
         }
     }
 }

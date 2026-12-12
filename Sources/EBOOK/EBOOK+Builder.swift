@@ -1,5 +1,4 @@
 public import EBOOKCore
-
 public import Foundation
 
 extension EBOOK {
@@ -140,11 +139,12 @@ extension EBOOK {
         public func addIllustration(
             id: String,
             data: Data,
-            mediaType: MediaType,
+            mediaType: MediaType? = nil,
             path: String? = nil,
             to chapterID: String,
             inElement elementID: String? = nil,
-            alternativeText: String = ""
+            alternativeText: String = "",
+            attributes: [String: String] = [:]
         ) throws -> Self {
             book = try book.addingIllustration(
                 id: id,
@@ -153,7 +153,8 @@ extension EBOOK {
                 path: path,
                 to: chapterID,
                 inElement: elementID,
-                alternativeText: alternativeText
+                alternativeText: alternativeText,
+                attributes: attributes
             )
             return self
         }
@@ -178,8 +179,64 @@ extension EBOOK {
         /// - Parameters:
         ///   - resourceID: Manifest or resource ID used to find the target.
         @discardableResult
-        public func setCover(resourceID: String?) throws -> Self {
-            book = try book.settingCover(resourceID: resourceID)
+        public func setCover(resourceID: String?, attributes: [String: String] = [:]) throws -> Self {
+            book = try book.settingCover(resourceID: resourceID, attributes: attributes)
+            return self
+        }
+
+        @discardableResult
+        public func addIllustration(
+            data: Data,
+            mediaType: MediaType? = nil,
+            to chapterID: String,
+            inElement elementID: String? = nil,
+            alternativeText: String = "",
+            attributes: [String: String] = [:]
+        ) throws -> Self {
+            book = try book.addingIllustration(
+                data: data,
+                mediaType: mediaType,
+                to: chapterID,
+                inElement: elementID,
+                alternativeText: alternativeText,
+                attributes: attributes
+            )
+            return self
+        }
+
+        @discardableResult
+        public func addStylesheet(_ css: String, to chapterID: String? = nil) throws -> Self {
+            book = try book.addingStylesheet(css, to: chapterID)
+            return self
+        }
+
+        @discardableResult
+        public func addFont(
+            data: Data,
+            mediaType: MediaType? = nil,
+            family: String,
+            to chapterID: String? = nil
+        ) throws -> Self {
+            book = try book.addingFont(data: data, mediaType: mediaType, family: family, to: chapterID)
+            return self
+        }
+
+        @discardableResult
+        public func addResource(data: Data, mediaType: MediaType? = nil) throws -> Self {
+            book = try book.addingResource(data: data, mediaType: mediaType)
+            return self
+        }
+
+        @discardableResult
+        public func setCover(data: Data, mediaType: MediaType? = nil, attributes: [String: String] = [:]) throws -> Self
+        {
+            book = try book.settingCover(data: data, mediaType: mediaType, attributes: attributes)
+            return self
+        }
+
+        @discardableResult
+        public func addChapter(_ chapter: BookChapter) throws -> Self {
+            book = try book.addingChapter(chapter)
             return self
         }
 
