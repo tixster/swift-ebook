@@ -36,6 +36,8 @@ public struct EBOOK: Sendable {
 
     /// Errors the operation can report.
     public enum Failure: Error, Equatable {
+        /// The input has no recognized publication signature.
+        case unknownFormat
         /// A required field was omitted or left empty.
         case missingField(String)
         /// Multiple publication items use the same identifier.
@@ -52,6 +54,7 @@ public struct EBOOK: Sendable {
         case unknownDocument(String)
         /// The requested resource was not found.
         case unknownResource(String)
+        case resourceInUse(String)
         /// The element ID was not found in the specified document.
         case unknownElement(documentID: String, elementID: String)
     }

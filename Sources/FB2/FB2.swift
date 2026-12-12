@@ -2,6 +2,7 @@ public import EBOOKCore
 
 #if canImport(FoundationEssentials)
     public import FoundationEssentials
+    import class Foundation.FileHandle
 #else
     public import Foundation
 #endif
@@ -80,6 +81,19 @@ public struct FB2: Sendable {
         }
     }
 
+    /// Selects referenced binary images in a section, including nested sections.
+    public func resources(matching filter: ResourceFilter, in chapterID: String) throws -> [PublicationResource] {
+        let references = try access.withLock { _ -> [String] in
+            for body in xml.root.all("body") {
+                if let section = body.path(to: { $0.isFB2("section") && $0.matchesID(chapterID) })?.last {
+                    return FB2DocumentValidator.images(in: section).compactMap { $0.link.flatMap(FB2LinkValidator.fragment) }
+                }
+            }
+            throw Failure.unknownResource(chapterID)
+        }
+        return PublicationResource.ordered(resources(matching: filter), by: references)
+    }
+
     /// The main body and additional bodies, including notes, in document order.
     public var textBodies: [TextBody] {
         access.withLock { _ in
@@ -124,6 +138,37 @@ public struct FB2: Sendable {
                 throw NoteResolutionError.invalidReference(href)
             }
             return try FB2NoteReader(root: xml.root).resolve(id: id)
+        }
+    }
+
+    func writeResource(id: String, to handle: FileHandle) throws {
+        try access.withLock { _ in
+            guard let binary = binaries[Array(id.utf8)] else { throw Failure.unknownResource(id) }
+            let valid = try FB2DocumentValidator.streamBinary(binary) { try handle.write(contentsOf: $0) }
+            guard valid else { throw Failure.invalidResource(id) }
+        }
+    }
+
+    package struct ChapterInfo: Sendable {
+        package let id: String?
+        package let title: String?
+        package let index: Int
+    }
+
+    package var chapterIndex: [ChapterInfo] {
+        access.withLock { _ in
+            storage.chapters.enumerated().map { index, section in
+                ChapterInfo(id: section.attributes["id"], title: section.first("title")?.text, index: index)
+            }
+        }
+    }
+
+    package func readChapter<T: Sendable>(_ index: Int, transform: (PublicationXML.Element) -> T) throws -> T {
+        try access.withLock { _ in
+            guard storage.chapters.indices.contains(index) else {
+                throw Failure.unknownResource(String(index))
+            }
+            return transform(storage.chapters[index])
         }
     }
 
@@ -196,6 +241,12 @@ public struct FB2: Sendable {
         try replaceBlock(.table(table), tag: "table", in: section, at: index)
     }
 
+    /// Queries the native FictionBook document.
+    public func xpath(_ expression: String, namespaces: [String: String] = [:]) throws -> [PublicationXPath.Match] {
+        let query = try PublicationXPath(expression, namespaces: namespaces)
+        return access.withLock { _ in query.evaluate(xml.root) }
+    }
+
     // MARK: - Internal operations
 
     init(xmlData: Data, mode: ReadingMode) throws {
@@ -244,6 +295,7 @@ public struct FB2: Sendable {
         let access = AdaptiveLock(())
         let xml: PublicationXML
         let binaries: [[UInt8]: PublicationXML.Element]
+        lazy var chapters = xml.root.first("body")?.all("section") ?? []
 
         init(xml: PublicationXML, binaries: [[UInt8]: PublicationXML.Element]) {
             self.xml = xml

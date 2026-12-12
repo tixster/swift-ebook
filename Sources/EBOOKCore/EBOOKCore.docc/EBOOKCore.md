@@ -14,3 +14,18 @@ and ``LinkDiagnostic`` to inspect broken internal references.
 ### Guides
 
 - <doc:RichTextAndNotes>
+
+### Resource extraction
+
+- ``PublicationResourceProviding``
+- ``ResourceFilter``
+- ``PublicationResource``
+- ``ExtractedResource``
+- ``PublicationMediaType``
+
+### Reading and queries
+
+- <doc:PublicationQueries>
+- ``PublicationXPath``
+- ``ReadingLimits``
+- ``ImageInfo``

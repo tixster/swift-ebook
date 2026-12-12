@@ -35,7 +35,11 @@ let package = Package(
     ],
     targets: [
         .target(name: "EBOOKCore", swiftSettings: settings),
-        .target(name: "EBOOK", dependencies: ["EBOOKCore", "EPUB", "FB2"], swiftSettings: settings),
+        .target(
+            name: "EBOOK",
+            dependencies: ["EBOOKCore", "EPUB", "FB2", .product(name: "ZIPFoundation", package: "ZIPFoundation")],
+            swiftSettings: settings
+        ),
         .target(
             name: "EPUB",
             dependencies: [

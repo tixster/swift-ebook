@@ -15,7 +15,8 @@ enum FB2DocumentValidator {
                 binaries[Array(id.utf8)] = binary
             }
             if validating,
-                id?.isEmpty != false || binary.attributes["content-type"] == nil || decodeBinary(binary) == nil
+                id?.isEmpty != false || binary.attributes["content-type"] == nil
+                    || !streamBinary(binary, consume: { _ in })
             {
                 diagnostics.append(FB2.Diagnostic(code: .invalidBinary, path: path, reference: id))
             }
@@ -76,10 +77,33 @@ enum FB2DocumentValidator {
     }
 
     static func decodeBinary(_ element: PublicationXML.Element) -> Data? {
-        guard element.elements.isEmpty else { return nil }
-        let bytes = element.text.utf8.filter { byte in
-            byte != 0x20 && byte != 0x9 && byte != 0xA && byte != 0xD
+        var data = Data()
+        guard streamBinary(element, consume: { data.append($0) }) else { return nil }
+        return data
+    }
+
+    /// Preserve Base64 quartets across XML character callbacks and whitespace.
+    static func streamBinary(_ element: PublicationXML.Element, consume: (Data) throws -> Void) rethrows -> Bool {
+        var encoded: [UInt8] = []
+        let blockSize = 64 * 1024
+        var padded = false
+        for child in element.children {
+            if case .element = child { return false }
+            guard case let .text(value) = child else { continue }
+            for byte in value.utf8 {
+                if byte == 32 || byte == 9 || byte == 10 || byte == 13 { continue }
+                if padded && byte != 61 { return false }
+                if byte == 61 { padded = true }
+                encoded.append(byte)
+                if encoded.count == blockSize {
+                    guard let block = Data(base64Encoded: Data(encoded)) else { return false }
+                    try consume(block)
+                    encoded.removeAll(keepingCapacity: true)
+                }
+            }
         }
-        return Data(base64Encoded: Data(bytes))
+        guard let last = Data(base64Encoded: Data(encoded)) else { return false }
+        if !last.isEmpty { try consume(last) }
+        return true
     }
 }

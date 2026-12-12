@@ -145,3 +145,37 @@ EPUB 2 source, `convertedToEPUB3()` on the common model produces the EPUB 3
 edition. For a multi-rootfile EPUB or a ZIP with multiple FB2 files, select
 the entry through its native initializer first, then import the
 selected publication into `EBOOK`.
+
+## Inspect and convert an existing publication
+
+Use `EBOOK(contentsOf:)` or `EBOOK(data:)` to identify a publication by its
+XML root or ZIP directory. An EPUB container takes precedence over embedded
+FB2 entries. For a ZIP containing several books, select an entry with
+`FB2(contentsOf:archiveEntry:)` and pass the result to `EBOOK(fb2:)`.
+
+For cataloging, `EBOOK.readMetadata(from:)` reads the EPUB package or parses
+FB2 through its description. This skips validation of later FB2 content.
+A compressed FB2 entry is still decompressed in full. `EBOOK.readCover(from:)`
+returns local cover bytes and uses the native reader, including full FB2 validation.
+
+```swift
+let book = try EBOOK(contentsOf: input)
+let text = book.plainText(includingSupplementary: true)
+let moved = try book.movingChapter(id: "intro", to: "part1/intro.xhtml")
+let result = try moved.convert(to: .fb2())
+for warning in result.warnings { print(warning) }
+try result.write(to: output)
+```
+
+By default, `plainText()` extracts only linear chapters, collapses whitespace,
+and separates blocks with line breaks. It does not evaluate CSS.
+Moving a chapter updates navigation and common XML URL attributes, including
+relative image paths and inbound links. Review custom CSS syntax, scripts, and
+documents with custom base URLs separately.
+
+FB2 export keeps direct nested sections, grouping interleaved prose into
+additional sections. Warnings cover unresolved links, image substitutions,
+selected unsupported media, lists converted to text, and sections flattened
+inside block containers. They describe export from the editable model.
+Import losses and changes in styling are outside this report. EPUB export
+uses its regular validation and returns an empty warning list.

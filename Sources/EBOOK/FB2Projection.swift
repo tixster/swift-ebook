@@ -2,7 +2,7 @@ import EBOOKCore
 import Foundation
 
 /// Projects XML content into FB2's block and inline vocabulary.
-struct FB2Projection {
+final class FB2Projection {
     typealias Element = EBOOK.Element
     typealias Node = EBOOK.Node
     typealias Document = EBOOK.Document
@@ -28,7 +28,16 @@ struct FB2Projection {
     private let resourcesByID: [String: ResourceLinks]
     let binaries: [(String, EBOOK.Resource, Data)]
 
-    init(book: EBOOK) throws {
+    private let reporting: Bool
+    private(set) var warnings: [EBOOK.ConversionWarning] = []
+
+    private func warn(_ warning: EBOOK.ConversionWarning) {
+        if reporting { warnings.append(warning) }
+    }
+
+    init(book: EBOOK, reporting: Bool = false) throws {
+        guard !book.documents.isEmpty else { throw EBOOK.Failure.missingField("documents") }
+        self.reporting = reporting
         var used: Set<String> = []
         var ids: Set<String> = []
         var documentLinks: [String: DocumentLinks] = [:]
@@ -108,19 +117,29 @@ struct FB2Projection {
         guard let links = documentLinks[document.path] else { throw EBOOK.Failure.invalidDocument(document.id) }
         let body = document.root[child: "body"] ?? document.root
         let content: [Element]
+        var title = Element("title", children: [.element(.init("p", text: document.title))])
         switch document.mediaType {
         case .svg:
+            warn(.unsupportedElement(document: document.path, name: "svg"))
             content = [.init("p", text: body[child: "desc"]?.text ?? body[child: "title"]?.text ?? document.title)]
         default:
-            content = blocks(body.children, from: document.path)
+            var nodes = body.children
+            if let heading = takeTitle(from: &nodes, path: document.path, matching: document.title) {
+                title = heading
+            }
+            content = sectionContent(nodes, from: document.path)
         }
         let sectionAttributes = ["id": links.sectionID]
-        let title = Element("title", children: [.element(.init("p", text: document.title))])
         // A section beginning with a block image needs prose or another allowed block after it.
         var section = content
-        let emitted = Set(content.flatMap { $0.descendants().compactMap(\.id) } + [links.sectionID])
+        let emitted = Set(([title] + content).flatMap { $0.descendants().compactMap(\.id) } + [links.sectionID])
         for anchor in Set(links.anchors.values).subtracting(emitted).sorted() {
-            section.append(Element("p", attributes: ["id": anchor]))
+            let placeholder = Element("p", attributes: ["id": anchor])
+            if section.first?.localName == "section" {
+                section.append(Element("section", children: [.element(placeholder)]))
+            } else {
+                section.append(placeholder)
+            }
         }
         if section.isEmpty || (section.count == 1 && section[0].localName == "image") {
             section.append(Element("empty-line"))
@@ -149,6 +168,63 @@ struct FB2Projection {
     func image(resourceID: String) -> Element? {
         guard let resource = resourcesByID[resourceID], Self.supportsImage(resource.mediaType) else { return nil }
         return Element("image", attributes: ["xlink:href": fragmentHref(resource.binaryID)])
+    }
+
+    private func takeTitle(from nodes: inout [Node], path: String, matching title: String? = nil) -> Element? {
+        guard let index = nodes.firstIndex(where: { $0.element != nil || $0.text.contains { !$0.isWhitespace } }),
+            let heading = nodes[index].element
+        else { return nil }
+        let headings = heading.localName == "header" ? heading.elements : [heading]
+        guard !headings.isEmpty,
+            headings.allSatisfy({ ["h1", "h2", "h3", "h4", "h5", "h6"].contains($0.localName) }),
+            heading.localName != "header"
+                || heading.children.allSatisfy({ $0.element != nil || $0.text.allSatisfy(\.isWhitespace) }),
+            title == nil || heading.text == title
+        else { return nil }
+        let paragraphs = headings.flatMap {
+            paragraphLines($0.children, attributes: attributes($0, from: path), from: path)
+        }
+        guard !paragraphs.isEmpty else { return nil }
+        nodes.remove(at: index)
+        return Element("title", children: paragraphs.map(Node.element))
+    }
+
+    // FB2 allows either subsections or prose. Group adjacent prose when both occur.
+    private func sectionContent(_ children: [Node], from path: String) -> [Element] {
+        guard children.contains(where: { $0.element?.localName == "section" }) else {
+            return blocks(children, from: path)
+        }
+        var result: [Element] = []
+        var prose: [Node] = []
+        func flush() {
+            var content = blocks(prose, from: path)
+            prose.removeAll(keepingCapacity: true)
+            guard !content.isEmpty else { return }
+            if content.count == 1 && content[0].localName == "image" { content.append(Element("empty-line")) }
+            result.append(Element("section", children: content.map(Node.element)))
+        }
+        for node in children {
+            guard let section = node.element, section.localName == "section" else {
+                prose.append(node)
+                continue
+            }
+            flush()
+            var nodes = section.children
+            let title = takeTitle(from: &nodes, path: path).map { [Node.element($0)] } ?? []
+            var content = sectionContent(nodes, from: path)
+            if content.isEmpty || (content.count == 1 && content[0].localName == "image") {
+                content.append(Element("empty-line"))
+            }
+            result.append(
+                Element(
+                    "section",
+                    attributes: attributes(section, from: path),
+                    children: title + content.map(Node.element)
+                )
+            )
+        }
+        flush()
+        return result
     }
 
     private func blocks(_ children: [Node], from path: String) -> [Element] {
@@ -187,11 +263,13 @@ struct FB2Projection {
             case "div", "section", "article", "main", "aside", "header", "footer", "figure", "details", "summary",
                 "dl", "dd", "nav", "body", "level", "level1", "level2", "level3", "level4", "level5", "level6":
                 flush()
+                if element.localName == "section" { warn(.flattenedSection(document: path, id: element.id)) }
                 var nested = self.blocks(element.children, from: path)
                 attachAnchor(of: element, to: &nested, from: path)
                 blocks += nested
             case "ol", "ul", "menu":
                 flush()
+                warn(.listConvertedToText(document: path))
                 var nested = list(element, from: path)
                 attachAnchor(of: element, to: &nested, from: path)
                 blocks += nested
@@ -228,6 +306,7 @@ struct FB2Projection {
                 } else if let image {
                     blocks.append(Element("p", children: [.element(image)]))
                 } else {
+                    warn(.imageReplaced(document: path, source: element.attributes["src"]))
                     blocks.append(Element("p", text: imageAlt(element), attributes: attributes(element, from: path)))
                 }
             default:
@@ -391,7 +470,11 @@ struct FB2Projection {
         if name == "br" { return [.text(" ")] }
         if name == "img" {
             if !insideLink, let image = convertedImage(element, from: path, inline: true) { return [.element(image)] }
+            warn(.imageReplaced(document: path, source: element.attributes["src"]))
             return [.text(imageAlt(element))]
+        }
+        if ["svg", "math", "video", "audio", "object", "iframe"].contains(name) {
+            warn(.unsupportedElement(document: path, name: name))
         }
         if ["svg", "math"].contains(name) {
             return [
@@ -515,20 +598,25 @@ struct FB2Projection {
     private func href(_ url: String, from path: String) -> String? {
         switch PublicationURL.linkDestination(url, relativeTo: path) {
         case .external: return url
-        case .invalid: return nil
-        case let .local(path, fragment):
-            if let target = documentLinks[path] {
-                let id = fragment.flatMap { target.anchors[Array($0.utf8)] } ?? target.sectionID
-                return id.isEmpty ? nil : fragmentHref(id)
+        case .invalid: break
+        case let .local(destination, fragment):
+            if let target = documentLinks[destination] {
+                if let fragment, !fragment.isEmpty {
+                    if let id = target.anchors[Array(fragment.utf8)] { return fragmentHref(id) }
+                    warn(.unresolvedLink(document: path, href: url))
+                }
+                return fragmentHref(target.sectionID)
             }
-            return resourcesByPath[path].map { fragmentHref($0.binaryID) }
+            if let resource = resourcesByPath[destination] { return fragmentHref(resource.binaryID) }
         }
+        warn(.unresolvedLink(document: path, href: url))
+        return nil
     }
 
     private func convertedImage(_ image: Element, from path: String, inline: Bool = false) -> Element? {
         guard let url = image.attributes["src"],
-            case let .local(path, _) = PublicationURL.linkDestination(url, relativeTo: path),
-            let asset = resourcesByPath[path], Self.supportsImage(asset.mediaType)
+            case let .local(destination, _) = PublicationURL.linkDestination(url, relativeTo: path),
+            let asset = resourcesByPath[destination], Self.supportsImage(asset.mediaType)
         else { return nil }
         var attributes = inline ? [:] : attributes(image, from: path)
         attributes["xlink:href"] = fragmentHref(asset.binaryID)

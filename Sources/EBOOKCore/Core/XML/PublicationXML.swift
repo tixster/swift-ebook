@@ -22,17 +22,27 @@ package struct PublicationXML {
     package let root: Element
     private let nodes: [Node]
 
-    package init(data: Data) throws {
+    package enum Scope {
+        case document
+        case root
+        case throughChild(name: String, namespace: String)
+    }
+
+    package init(data: Data, scope: Scope = .document) throws {
         if let location = XMLProlog.entityDeclaration(in: data) {
             throw ParseError(line: location.line, column: location.column, isEntityDeclaration: true)
         }
         let delegate = ParserDelegate()
+        delegate.scope = scope
         let parser = XMLParser(data: data)
         parser.delegate = delegate
         parser.shouldProcessNamespaces = true
         parser.shouldReportNamespacePrefixes = true
         parser.externalEntityResolvingPolicy = .never
-        guard parser.parse(), !delegate.failed, parser.parserError == nil, delegate.elements.isEmpty,
+        let parsed = parser.parse()
+        guard
+            delegate.finishedScope
+                || (parsed && !delegate.failed && parser.parserError == nil && delegate.elements.isEmpty),
             let root = delegate.nodes.compactMap(\.element).first
         else {
             throw ParseError(
@@ -289,6 +299,16 @@ package struct PublicationXML {
         var elements: [Element] = []
         var failed = false
         var foundEntity = false
+        var scope: Scope = .document
+        var finishedScope = false
+
+        // An intentional abort also makes parse() fail. Only accept it after a clean prefix.
+        private func finish(_ parser: XMLParser) {
+            guard !failed, !foundEntity, parser.parserError == nil else { return }
+            finishedScope = true
+            parser.abortParsing()
+        }
+
         private var declarations: [String: String] = [:]
         private var namespaceScopes: [[String: String]] = []
 
@@ -321,6 +341,7 @@ package struct PublicationXML {
             )
             append(.element(element))
             elements.append(element)
+            if case .root = self.scope { finish(parser) }
         }
 
         func parser(
@@ -331,6 +352,11 @@ package struct PublicationXML {
         ) {
             _ = elements.popLast()
             _ = namespaceScopes.popLast()
+            if elements.count == 1, case let .throughChild(name, namespace) = scope,
+                elementName == name, namespaceURI == namespace
+            {
+                finish(parser)
+            }
         }
 
         func parser(_ parser: XMLParser, foundCharacters string: String) { append(.text(string)) }

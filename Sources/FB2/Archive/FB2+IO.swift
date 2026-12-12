@@ -1,3 +1,4 @@
+public import EBOOKCore
 import ZIPFoundation
 
 #if canImport(FoundationEssentials)
@@ -14,15 +15,21 @@ extension FB2 {
     ///   - url: URL to read from or write to.
     ///   - mode: Reading or validation mode to apply to the operation.
     ///   - archiveEntry: Path to the FictionBook entry inside the ZIP archive.
-    public init(contentsOf url: URL, mode: ReadingMode = .strict, archiveEntry: String? = nil) throws {
+    public init(
+        contentsOf url: URL,
+        mode: ReadingMode = .strict,
+        archiveEntry: String? = nil,
+        limits: ReadingLimits = .init()
+    ) throws {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         let signature = try handle.read(upToCount: 4) ?? Data()
         if Self.isZIP(signature) {
             let archive = try Archive(url: url, accessMode: .read)
-            try self.init(xmlData: Self.extractBook(from: archive, path: archiveEntry), mode: mode)
+            try self.init(xmlData: Self.extractBook(from: archive, path: archiveEntry, limits: limits), mode: mode)
         } else {
             guard archiveEntry == nil else { throw Failure.archiveEntryRequiresZIP }
+            if limits != ReadingLimits() { try limits.check(handle.seekToEnd()) }
             try self.init(xmlData: Data(contentsOf: url, options: .mappedIfSafe), mode: mode)
         }
     }
@@ -33,12 +40,18 @@ extension FB2 {
     ///   - data: Bytes of the publication or resource being read or stored.
     ///   - mode: Reading or validation mode to apply to the operation.
     ///   - archiveEntry: Path to the FictionBook entry inside the ZIP archive.
-    public init(data: Data, mode: ReadingMode = .strict, archiveEntry: String? = nil) throws {
+    public init(
+        data: Data,
+        mode: ReadingMode = .strict,
+        archiveEntry: String? = nil,
+        limits: ReadingLimits = .init()
+    ) throws {
         if Self.isZIP(data) {
             let archive = try Archive(data: data, accessMode: .read)
-            try self.init(xmlData: Self.extractBook(from: archive, path: archiveEntry), mode: mode)
+            try self.init(xmlData: Self.extractBook(from: archive, path: archiveEntry, limits: limits), mode: mode)
         } else {
             guard archiveEntry == nil else { throw Failure.archiveEntryRequiresZIP }
+            try limits.check(UInt64(data.count))
             try self.init(xmlData: data, mode: mode)
         }
     }
@@ -77,14 +90,25 @@ extension FB2 {
 // MARK: - Private implementation
 
 extension FB2 {
-    private static func isZIP(_ data: Data) -> Bool {
+    package static func isZIP(_ data: Data) -> Bool {
         switch Array(data.prefix(4)) {
         case [0x50, 0x4B, 0x03, 0x04], [0x50, 0x4B, 0x05, 0x06]: true
         default: false
         }
     }
 
-    private static func extractBook(from archive: Archive, path: String?) throws -> Data {
+    package static func archivedXML(at url: URL) throws -> Data {
+        try extractBook(from: Archive(url: url, accessMode: .read), path: nil)
+    }
+
+    private static func extractBook(
+        from archive: Archive,
+        path: String?,
+        limits: ReadingLimits = .init()
+    ) throws -> Data {
+        if limits != ReadingLimits() {
+            try limits.checkDirectory(archive.lazy.map(\.uncompressedSize))
+        }
         let candidates = archive.filter { $0.type == .file && $0.path.lowercased().hasSuffix(".fb2") }
         let entry: Entry
         if let path {
@@ -100,7 +124,12 @@ extension FB2 {
             entry = first
         }
         var data = Data()
-        let checksum = try archive.extract(entry) { data.append($0) }
+        let checksum = try archive.extract(entry) { chunk in
+            guard UInt64(data.count) + UInt64(chunk.count) <= entry.uncompressedSize else {
+                throw ReadingLimits.Failure.resourceSize
+            }
+            data.append(chunk)
+        }
         guard checksum == entry.checksum else { throw Failure.archiveChecksumMismatch(entry.path) }
         return data
     }

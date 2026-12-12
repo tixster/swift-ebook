@@ -47,7 +47,10 @@ struct EPUBArchive {
     private let entries: [Entry]
     private let files: [String: Entry]
 
-    init(_ archive: Archive) throws {
+    init(_ archive: Archive, limits: ReadingLimits = .init()) throws {
+        if limits != ReadingLimits() {
+            try limits.checkDirectory(archive.lazy.map(\.uncompressedSize))
+        }
         var files: [String: Entry] = [:]
         let entries = Array(archive)
         for entry in entries where entry.type == .file {
@@ -65,11 +68,20 @@ struct EPUBArchive {
     var filePaths: Dictionary<String, Entry>.Keys { files.keys }
 
     func read(_ path: String) throws -> Data {
-        guard let entry = files[path] else { throw EPUB.Failure.missingArchiveEntry(path) }
         var data = Data()
-        let checksum = try source.extract(entry) { data.append($0) }
-        guard checksum == entry.checksum else { throw EPUB.Failure.archiveChecksumMismatch(path) }
+        try stream(path) { data.append($0) }
         return data
+    }
+
+    func stream(_ path: String, consume: (Data) throws -> Void) throws {
+        guard let entry = files[path] else { throw EPUB.Failure.missingArchiveEntry(path) }
+        var remaining = entry.uncompressedSize
+        let checksum = try source.extract(entry) { chunk in
+            guard UInt64(chunk.count) <= remaining else { throw ReadingLimits.Failure.resourceSize }
+            remaining -= UInt64(chunk.count)
+            try consume(chunk)
+        }
+        guard remaining == 0, checksum == entry.checksum else { throw EPUB.Failure.archiveChecksumMismatch(path) }
     }
 
     func xml(_ path: String) throws -> PublicationXML {

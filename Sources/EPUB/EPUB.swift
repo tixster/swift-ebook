@@ -3,6 +3,7 @@ import ZIPFoundation
 
 #if canImport(FoundationEssentials)
     public import FoundationEssentials
+    import class Foundation.FileHandle
 #else
     public import Foundation
 #endif
@@ -99,7 +100,8 @@ public struct EPUB: Sendable {
         mode: ReadingMode = .strict,
         linkValidation: LinkValidation = .onDemand,
         fixedLayoutValidation: FixedLayoutValidation = .onDemand,
-        mediaOverlayValidation: MediaOverlayValidation = .onDemand
+        mediaOverlayValidation: MediaOverlayValidation = .onDemand,
+        limits: ReadingLimits = .init()
     ) throws {
         try self.init(
             archive: Archive(url: url, accessMode: .read),
@@ -107,7 +109,8 @@ public struct EPUB: Sendable {
             mode: mode,
             linkValidation: linkValidation,
             fixedLayoutValidation: fixedLayoutValidation,
-            mediaOverlayValidation: mediaOverlayValidation
+            mediaOverlayValidation: mediaOverlayValidation,
+            limits: limits
         )
     }
 
@@ -126,7 +129,8 @@ public struct EPUB: Sendable {
         mode: ReadingMode = .strict,
         linkValidation: LinkValidation = .onDemand,
         fixedLayoutValidation: FixedLayoutValidation = .onDemand,
-        mediaOverlayValidation: MediaOverlayValidation = .onDemand
+        mediaOverlayValidation: MediaOverlayValidation = .onDemand,
+        limits: ReadingLimits = .init()
     ) throws {
         try self.init(
             archive: Archive(data: data, accessMode: .read),
@@ -134,7 +138,8 @@ public struct EPUB: Sendable {
             mode: mode,
             linkValidation: linkValidation,
             fixedLayoutValidation: fixedLayoutValidation,
-            mediaOverlayValidation: mediaOverlayValidation
+            mediaOverlayValidation: mediaOverlayValidation,
+            limits: limits
         )
     }
 
@@ -222,6 +227,17 @@ public struct EPUB: Sendable {
                 return nil
             }
             return resources.first { $0.location == .archive(path: imagePath) }
+        }
+    }
+
+    func writeResource(_ resource: Resource, to handle: FileHandle) throws {
+        let path = try resourcePath(for: resource)
+        if protections[path] != nil {
+            try handle.write(contentsOf: resourceData(id: resource.id))
+            return
+        }
+        try access.withLock { _ in
+            try archive.stream(path) { try handle.write(contentsOf: $0) }
         }
     }
 
@@ -353,6 +369,12 @@ public struct EPUB: Sendable {
         }
     }
 
+    /// Queries the native OPF package.
+    public func xpath(_ expression: String, namespaces: [String: String] = [:]) throws -> [PublicationXPath.Match] {
+        let query = try PublicationXPath(expression, namespaces: namespaces)
+        return access.withLock { _ in query.evaluate(package.root) }
+    }
+
     // MARK: - Internal operations
 
     init(
@@ -361,9 +383,10 @@ public struct EPUB: Sendable {
         mode: ReadingMode,
         linkValidation: LinkValidation = .onDemand,
         fixedLayoutValidation: FixedLayoutValidation = .onDemand,
-        mediaOverlayValidation: MediaOverlayValidation = .onDemand
+        mediaOverlayValidation: MediaOverlayValidation = .onDemand,
+        limits: ReadingLimits = .init()
     ) throws {
-        let source = try EPUBArchive(archive)
+        let source = try EPUBArchive(archive, limits: limits)
         guard try source.read(EPUBArchive.Path.mimetype) == EPUBArchive.mimetype else { throw Failure.invalidMimetype }
         let container = try source.xml(EPUBArchive.Path.container).root
         guard container.matches("container", in: Self.ocf),
@@ -562,7 +585,7 @@ public struct EPUB: Sendable {
     private var archive: EPUBArchive { storage.archive }
     private var package: PublicationXML { storage.package }
     private let readingMode: ReadingMode
-    private let resourcesByID: [String: Resource]
+    package let resourcesByID: [String: Resource]
     private let protections: [String: ResourceProtection]
 
     // The lock protects the XML, caches, and ZIP handle. Detached storage still shares the ZIP handle and its lock.

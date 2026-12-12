@@ -52,25 +52,3 @@ extension EBOOK {
         }
     }
 }
-
-extension PublicationMediaType {
-    var fileExtension: String? {
-        switch self {
-        case .png: "png"
-        case .jpeg: "jpg"
-        case .gif: "gif"
-        case .svg: "svg"
-        case .webp: "webp"
-        case .avif: "avif"
-        case .bmp: "bmp"
-        case .tiff: "tiff"
-        case .trueType: "ttf"
-        case .openType: "otf"
-        case .woff: "woff"
-        case .woff2: "woff2"
-        case .css: "css"
-        case .mp3: "mp3"
-        default: nil
-        }
-    }
-}

@@ -67,6 +67,121 @@ for setup and examples.
 
 ## Examples by capability
 
+### Detect, read, and convert a book
+
+```swift
+import EBOOK
+import Foundation
+
+let input = URL(fileURLWithPath: "novel.epub")
+let format = try EBOOK.detectFormat(of: input)
+let metadata = try EBOOK.readMetadata(from: input)
+let cover = try EBOOK.readCover(from: input)
+
+let book = try EBOOK(contentsOf: input)
+let text = book.plainText()
+let result = try book.convert(to: .fb2(.zip))
+for warning in result.warnings { print(warning) }
+try result.write(to: URL(fileURLWithPath: "novel.fb2.zip"))
+```
+
+For catalog scans, use the static readers on their own. FB2 metadata reading
+stops after the description. Opening a book for editing loads the full model.
+See [authoring and conversion](Sources/EBOOK/EBOOK.docc/AuthoringAndConversion.md)
+for link rewriting and the scope of conversion warnings.
+
+### Extract illustrations and other resources
+
+The same API works on `EBOOK`, `EPUB`, and `FB2`. Use a native reader to avoid
+importing an entire publication into the editable model.
+
+```swift
+import EPUB
+import EBOOKCore
+import Foundation
+
+let book = try EPUB(contentsOf: URL(fileURLWithPath: "novel.epub"))
+let images = try book.resources(matching: .images)
+let firstImage = try images.first?.data()
+let fonts = try book.extractResources(.fonts)
+let pngs = try book.extractResources(.mediaType(.png))
+let files = try book.extractResources(.illustrations, to: URL(fileURLWithPath: "art"))
+```
+
+`.images` lists all local images. `.illustrations` follows reading order and
+returns each linked image once, including a cover if used in the content.
+It follows XHTML images, SVG image links, `srcset` candidates, common CSS
+`url()` references, image data URLs and FB2 body images, including notes.
+Stylesheets are scanned as UTF-8 without evaluating selectors. Remote data
+is never downloaded. Inline data URLs appear in linked selections only.
+Use `.cover` for explicitly declared covers. Other filters include `.audio`,
+`.video`, `.stylesheets`, `.scripts`, `.documents`, and `.all`.
+
+The directory overload writes one file at a time as `0001.png`, `0002.jpg`,
+and so on. Unknown types use `.bin`. Existing files cause an error and
+previously written files remain in place.
+
+### Read chapters on demand
+
+```swift
+import EBOOK
+import Foundation
+
+func read(_ input: URL) async throws {
+    let reader = try EBOOK.Reader(contentsOf: input, options: .init(
+        limits: .init(maximumEntries: 10_000, maximumResourceBytes: 128 << 20,
+                      maximumTotalBytes: 512 << 20),
+        cacheBytes: 8 << 20
+    ))
+    for try await chapter in reader.chapters {
+        print(chapter.title, chapter.plainText())
+    }
+    for item in try reader.resources(matching: .images) {
+        print(item.id, try item.imageInfo() as Any)
+    }
+    reader.clearCache()
+}
+```
+
+The reader projects linear local XHTML, SVG and DTBook spine documents or
+top-level sections of the first FB2 body. FB2 retains the XML tree and validates
+Base64 in chunks. FB2 ZIP input decompresses the complete XML entry. The cache
+budget covers retained resource bytes only. Defaults disable caching and impose
+no additional input limits. To stream a native attachment to disk, call
+`try item.write(to: newFile)`. Protected EPUB fonts require a full decode.
+
+Run the optional benchmark with a local book:
+
+```sh
+EBOOK_BENCHMARK=/path/to/book.epub swift test -c release --filter benchmarkBookReader
+```
+
+### Inspect links and query markup
+
+```swift
+let chapterArt = try book.resources(matching: .illustrations, in: "intro")
+let uses = try book.usages(of: "map")
+let duplicates = book.duplicateResources()
+let unused = book.unusedResources()
+let updated = try book.removingResource(id: "old-map", redirectingTo: "map")
+let sources = try book.xpath("//img[@alt='Map']/@src", in: "intro")
+```
+
+Use the editable `EBOOK` model for resource analysis and replacement.
+`unusedResources()` reports local assets with no recognized direct static links.
+Review results for scripted books, custom metadata, and non-UTF-8 stylesheets.
+Removal refuses known references unless they can be redirected to a local
+resource of the same declared type.
+
+```swift
+let titles = try epub.xpath("//dc:title/text()")      // OPF
+let images = try epub.xpath("//xhtml:img/@src", in: "intro")
+let notes = try fb2.xpath("//fb:body[@name='notes']//fb:section/@id")
+```
+
+See [XPath support](Sources/EBOOKCore/EBOOKCore.docc/PublicationQueries.md)
+for syntax, namespace aliases, and limitations.
+
 ### Open, inspect, and diagnose books
 
 ```swift

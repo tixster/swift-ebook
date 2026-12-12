@@ -81,8 +81,10 @@ extension EBOOK {
 
     /// Creates a validated FictionBook. XHTML structures are projected into the closest FB2 representation.
     public func fb2() throws -> FB2 {
-        guard !documents.isEmpty else { throw Failure.missingField("documents") }
-        let conversion = try FB2Projection(book: self)
+        try fb2(using: FB2Projection(book: self))
+    }
+
+    func fb2(using conversion: FB2Projection) throws -> FB2 {
         let bodies = try conversion.bodies(for: documents)
         let assets = conversion.binaries.map { id, asset, data in
             Element(

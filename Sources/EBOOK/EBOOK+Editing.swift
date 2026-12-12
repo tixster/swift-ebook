@@ -60,13 +60,13 @@ extension EBOOK {
         var copy = self
         try changes(&copy.documents[index])
         let chapter = copy.documents[index]
-        if chapter.id != original.id || chapter.path != original.path {
+        if chapter.id != original.id || !chapter.path.utf8.elementsEqual(original.path.utf8) {
             guard PublicationXML.isNCName(chapter.id), Self.isLocalFilePath(chapter.path) else {
                 throw Failure.invalidDocument(chapter.id)
             }
             try checkAvailability(id: chapter.id, path: chapter.path, ignoringDocumentAt: index)
         }
-        if chapter.path != original.path || chapter.title != original.title {
+        if !chapter.path.utf8.elementsEqual(original.path.utf8) || chapter.title != original.title {
             copy.navigation = Self.updatingNavigation(copy.navigation, for: original, with: chapter)
         }
         return copy
@@ -219,11 +219,11 @@ extension EBOOK {
             var item = item
             item.children = updatingNavigation(item.children, for: previous, with: chapter)
             guard let target = item.target,
-                case let .local(path, fragment) = PublicationURL.linkDestination(target, relativeTo: "_"),
+                case let .local(path, _) = PublicationURL.linkDestination(target, relativeTo: "_"),
                 path.utf8.elementsEqual(previous.path.utf8)
             else { return item }
-            if previous.path != chapter.path {
-                item.target = PublicationURL.href(for: chapter.path) + (fragment.map(fragmentHref) ?? "")
+            if !previous.path.utf8.elementsEqual(chapter.path.utf8) {
+                item.target = PublicationURL.href(for: chapter.path) + target.drop(while: { $0 != "?" && $0 != "#" })
             }
             if item.title == previous.title { item.title = chapter.title }
             return item
@@ -248,5 +248,57 @@ extension EBOOK.Element {
             return true
         }
         return false
+    }
+}
+
+extension EBOOK {
+    /// Moves a document and rewrites navigation and document-relative XML links.
+    /// Scripts and custom base URLs are outside this operation.
+    public func movingChapter(id: String, to path: String) throws -> Self {
+        guard let original = documents.first(where: { $0.id.utf8.elementsEqual(id.utf8) }) else {
+            throw Failure.unknownDocument(id)
+        }
+        guard !original.path.utf8.elementsEqual(path.utf8) else { return self }
+        var copy = try editingChapter(id: id) { $0.path = path }
+        for index in documents.indices {
+            let from = documents[index].path
+            let to = copy.documents[index].path
+            guard documents[index].root[child: "head"]?[child: "base"] == nil else { continue }
+            copy.documents[index].root.rewriteLinks { url in
+                guard !url.hasPrefix("#"), !url.hasPrefix("?"), !url.isEmpty,
+                    case let .local(target, _) = PublicationURL.linkDestination(url, relativeTo: from)
+                else { return nil }
+                let moved = target.utf8.elementsEqual(original.path.utf8)
+                guard moved || !from.utf8.elementsEqual(to.utf8) else { return nil }
+                let suffix = url.drop(while: { $0 != "?" && $0 != "#" })
+                return PublicationURL.href(for: moved ? path : target, relativeTo: to) + suffix
+            }
+        }
+        return copy
+    }
+}
+
+extension EBOOK.Element {
+    mutating func rewriteLinks(_ rewrite: (String) -> String?) {
+        guard attributes["xml:base"] == nil else { return }
+        if let css = attributes["style"] { attributes["style"] = AssetLink.rewriteCSS(css, rewrite) }
+        if let candidates = attributes["srcset"] {
+            attributes["srcset"] = AssetLink.rewriteCandidates(candidates, rewrite)
+        }
+        if localName == "style" {
+            for i in children.indices {
+                if case let .text(css) = children[i] { children[i] = .text(AssetLink.rewriteCSS(css, rewrite)) }
+            }
+        }
+        for key in ["href", "src", "poster", "data", "cite", "longdesc"]
+            + attributes.keys.filter({ $0.hasSuffix(":href") })
+        {
+            if let value = attributes[key], let replacement = rewrite(value) { attributes[key] = replacement }
+        }
+        for index in children.indices {
+            guard case var .element(child) = children[index] else { continue }
+            child.rewriteLinks(rewrite)
+            children[index] = .element(child)
+        }
     }
 }

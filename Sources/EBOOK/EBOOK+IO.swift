@@ -4,7 +4,7 @@ public import Foundation
 
 extension EBOOK {
     /// Output format and packaging for a serialized book.
-    public enum Format: Sendable {
+    public enum Format: Equatable, Sendable {
         /// EPUB output.
         case epub
         /// FictionBook output with the specified container.
