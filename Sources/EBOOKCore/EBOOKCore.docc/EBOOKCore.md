@@ -29,3 +29,11 @@ and ``LinkDiagnostic`` to inspect broken internal references.
 - ``PublicationXPath``
 - ``ReadingLimits``
 - ``ImageInfo``
+
+### Content and markup
+
+- ``BookBlock``
+- ``BookBlockBuilder``
+- ``MarkupTag``
+- ``MarkupAttribute``
+- ``PublicationCompression``

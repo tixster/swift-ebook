@@ -8,13 +8,13 @@ enum XHTMLStructureMarkup {
 
     static func block(for element: PublicationXML.Element) -> EPUB.XHTMLDocument.Block? {
         if let kind = List.Kind(rawValue: element.localName) { return .list(readList(element, kind: kind)) }
-        if element.localName == "table" { return .table(readTable(element)) }
+        if element.tag == .table { return .table(readTable(element)) }
         return nil
     }
 
     private static func readList(_ element: Element, kind: List.Kind) -> List {
         let parts = children(of: element).compactMap { child -> List.Part? in
-            if kind == .description, child.localName == "div" {
+            if kind == .description, child.tag == .div {
                 return .group(children(of: child).compactMap(readItem), attributes: child.attributes)
             }
             return readItem(child).map(List.Part.item)
@@ -29,19 +29,19 @@ enum XHTMLStructureMarkup {
 
     private static func readTable(_ element: Element) -> Table {
         let parts = children(of: element).compactMap { child -> Table.Part? in
-            switch child.localName {
-            case "caption":
+            switch child.tag {
+            case .caption:
                 return .caption(readFlow(child), attributes: child.attributes)
-            case "col":
+            case .col:
                 return .column(attributes: child.attributes)
-            case "colgroup":
-                let columns = children(of: child).filter { $0.localName == "col" }.map(\.attributes)
+            case .colgroup:
+                let columns = children(of: child).filter { $0.tag == .col }.map(\.attributes)
                 return .columnGroup(columns, attributes: child.attributes)
-            case "tr":
+            case .tr:
                 return .row(readRow(child))
             default:
                 guard let kind = Table.Section.Kind(rawValue: child.localName) else { return nil }
-                let rows = children(of: child).filter { $0.localName == "tr" }.map(readRow)
+                let rows = children(of: child).filter { $0.tag == .tr }.map(readRow)
                 return .section(.init(kind, rows: rows, attributes: child.attributes))
             }
         }
@@ -113,7 +113,7 @@ enum XHTMLStructureMarkup {
                     throw Document.Failure.invalidStructure("dl/div")
                 }
                 return try element(
-                    "div",
+                    MarkupTag.div.rawValue,
                     attributes: attributes,
                     content: items.map { try node(for: $0, version: version) }
                 )

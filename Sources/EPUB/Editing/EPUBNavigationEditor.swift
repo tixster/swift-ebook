@@ -31,9 +31,9 @@ enum EPUBNavigationEditor {
     }
 
     private static func editXHTML(_ changes: [Change], in root: Element, path: String) throws {
-        guard let body = root.first("body", in: xhtml),
+        guard let body = root.first(.body, in: xhtml),
             let contents = EPUBNavigationReader.findContents(in: body),
-            let list = contents.first("ol", in: xhtml)
+            let list = contents.first(.ol, in: xhtml)
         else { throw EPUB.Failure.invalidNavigationDocument }
         let base: String
         if let href = XHTMLTextMarkup.baseHref(in: root) {
@@ -46,18 +46,18 @@ enum EPUBNavigationEditor {
         }
 
         func destination(_ node: Element) -> (path: String, fragment: String?)? {
-            target(node.first("a", in: xhtml)?.attributes["href"], base: base)
+            target(node.first(.a, in: xhtml)?.attributes[.href], base: base)
         }
 
         func remove(_ path: String, from list: Element) {
-            for item in list.all("li", in: xhtml) {
-                let nested = item.first("ol", in: xhtml)
+            for item in list.all(.li, in: xhtml) {
+                let nested = item.first(.ol, in: xhtml)
                 if let nested { remove(path, from: nested) }
                 if destination(item)?.path == path {
                     // A parent can point to the deleted document while its children point elsewhere.
-                    for child in nested?.all("li", in: xhtml) ?? [] { list.insertChild(child, before: item) }
+                    for child in nested?.all(.li, in: xhtml) ?? [] { list.insertChild(child, before: item) }
                     list.removeChild(item)
-                } else if let nested, nested.all("li", in: xhtml).isEmpty {
+                } else if let nested, nested.all(.li, in: xhtml).isEmpty {
                     item.removeChild(nested)
                 }
             }
@@ -70,42 +70,42 @@ enum EPUBNavigationEditor {
                 let node = try element(
                     "<li xmlns=\"\(xhtml)\"><a href=\"\(href)\">\(PublicationXML.escape(title))</a></li>"
                 )
-                let before = next.flatMap { next in list.all("li", in: xhtml).first { destination($0)?.path == next } }
+                let before = next.flatMap { next in list.all(.li, in: xhtml).first { destination($0)?.path == next } }
                 list.insertChild(node, before: before)
             case let .rename(path, title):
-                for item in descendants(in: list) where item.matches("li", in: xhtml) {
+                for item in descendants(in: list) where item.matches(.li, in: xhtml) {
                     guard let destination = destination(item), destination.path == path, destination.fragment == nil,
-                        let label = item.first("a", in: xhtml)
+                        let label = item.first(.a, in: xhtml)
                     else { continue }
                     try rename(label, to: title, in: item, namespace: xhtml)
                 }
             case let .remove(path):
-                for navigation in descendants(in: body) where navigation.matches("nav", in: xhtml) {
-                    guard let section = navigation.first("ol", in: xhtml) else { continue }
+                for navigation in descendants(in: body) where navigation.matches(.nav, in: xhtml) {
+                    guard let section = navigation.first(.ol, in: xhtml) else { continue }
                     remove(path, from: section)
-                    if navigation !== contents, section.all("li", in: xhtml).isEmpty {
+                    if navigation !== contents, section.all(.li, in: xhtml).isEmpty {
                         root.path(to: { $0 === navigation })?.dropLast().last?.removeChild(navigation)
                     }
                 }
             }
         }
-        guard !list.all("li", in: xhtml).isEmpty else { throw EPUB.Failure.invalidNavigationDocument }
+        guard !list.all(.li, in: xhtml).isEmpty else { throw EPUB.Failure.invalidNavigationDocument }
     }
 
     private static func editNCX(_ changes: [Change], in root: Element, path: String, identifier: String?) throws {
         guard let map = root.first("navMap", in: ncx) else { throw EPUB.Failure.invalidNavigationDocument }
-        let head = root.first("head", in: ncx)
+        let head = root.first(.head, in: ncx)
         if let identifier {
             guard let head else { throw EPUB.Failure.invalidNavigationDocument }
-            if let uid = head.all("meta", in: ncx).first(where: { $0.attributes["name"] == "dtb:uid" }) {
+            if let uid = head.all(.meta, in: ncx).first(where: { $0.attributes[.name] == "dtb:uid" }) {
                 uid.setAttribute("content", to: identifier)
             } else {
                 let attributes = ["xmlns": ncx, "name": "dtb:uid", "content": identifier]
-                head.insertChild(try element(RichTextXML.element("meta", attributes: attributes, content: nil)))
+                head.insertChild(try element(RichTextXML.element(.meta, attributes: attributes, content: nil)))
             }
         }
         func destination(_ node: Element) -> (path: String, fragment: String?)? {
-            target(node.first("content", in: ncx)?.attributes["src"], base: path)
+            target(node.first("content", in: ncx)?.attributes[.src], base: path)
         }
 
         func removePoints(_ path: String, from parent: Element) {
@@ -118,11 +118,11 @@ enum EPUBNavigationEditor {
             }
         }
 
-        let numbered = descendants(in: root).contains { $0.attributes["playOrder"] != nil }
+        let numbered = descendants(in: root).contains { $0.attributes[.playOrder] != nil }
         for change in changes {
             switch change {
             case let .add(id, documentPath, title, next):
-                var ids = Set(descendants(in: root).compactMap { $0.attributes["id"] })
+                var ids = Set(descendants(in: root).compactMap { $0.attributes[.id] })
                 let pointID = EPUBMetadataMarkup.allocate("point-\(id)", in: &ids)
                 let href = PublicationXML.escape(relativeHref(documentPath, from: path), attribute: true)
                 let idAttribute = PublicationXML.escape(pointID, attribute: true)
@@ -165,7 +165,7 @@ enum EPUBNavigationEditor {
         if numbered {
             var orders: [String: Int] = [:]
             for node in descendants(in: root) where ["navPoint", "pageTarget", "navTarget"].contains(node.localName) {
-                guard node.namespace == ncx, let source = node.first("content", in: ncx)?.attributes["src"] else {
+                guard node.namespace == ncx, let source = node.first("content", in: ncx)?.attributes[.src] else {
                     continue
                 }
                 let key =
@@ -184,7 +184,7 @@ enum EPUBNavigationEditor {
         let pages = root.all("pageList", in: ncx).flatMap { $0.all("pageTarget", in: ncx) }
         var maxPage = "0"
         for page in pages {
-            guard let value = page.attributes["value"], let number = EPUBPageListMarkup.positiveInteger(value) else {
+            guard let value = page.attributes[.value], let number = EPUBPageListMarkup.positiveInteger(value) else {
                 continue
             }
             if number.count > maxPage.count || (number.count == maxPage.count && number > maxPage) {
@@ -195,7 +195,7 @@ enum EPUBNavigationEditor {
             ("dtb:depth", String(depth(of: map))), ("dtb:totalPageCount", String(pages.count)),
             ("dtb:maxPageNumber", maxPage),
         ] {
-            head?.all("meta", in: ncx).first { $0.attributes["name"] == name }?.setAttribute(
+            head?.all(.meta, in: ncx).first { $0.attributes[.name] == name }?.setAttribute(
                 "content",
                 to: value
             )
@@ -218,7 +218,7 @@ enum EPUBNavigationEditor {
         if let prefix = element.qualifiedName.split(separator: ":", maxSplits: 1).dropLast().first {
             attributes["xmlns:" + prefix] = namespace
         } else {
-            attributes["xmlns"] = namespace
+            attributes[.xmlns] = namespace
         }
         for key in element.attributes.keys {
             let parts = key.split(separator: ":", maxSplits: 1)

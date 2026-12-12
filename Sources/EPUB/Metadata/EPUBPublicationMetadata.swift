@@ -46,11 +46,11 @@ extension EPUBMetadataMarkup {
             var attrs = entry.attributes
             switch entry.kind {
             case let .property(name) where !mappedProperties.contains(name):
-                attrs["property"] = nil
+                attrs[.property] = nil
                 return [.init(name, value: entry.value, kind: .property, attributes: attrs)]
             case let .legacy(name) where !["cover", "calibre:series", "calibre:series_index"].contains(name):
-                attrs["name"] = nil
-                attrs["content"] = nil
+                attrs[.name] = nil
+                attrs[.content] = nil
                 return [.init(name, value: entry.value, attributes: attrs)]
             case .link:
                 guard let link = entry.link else { return [] }
@@ -61,8 +61,8 @@ extension EPUBMetadataMarkup {
                 case .external: target = link.href
                 case .invalid: return []
                 }
-                attrs["href"] = nil
-                attrs["rel"] = nil
+                attrs[.href] = nil
+                attrs[.rel] = nil
                 return [.init(link.relationships.joined(separator: " "), value: target, kind: .link, attributes: attrs)]
             case .element:
                 return entry.content.compactMap { child in

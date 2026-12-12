@@ -16,32 +16,32 @@ enum EPUBPackageCollectionMarkup {
         func read(_ element: Element, path: String) -> Collection {
             let metadata = element.all("metadata", in: opf)
             let children = element.all("collection", in: opf)
-            let links = element.all("link", in: opf)
-            let roles = tokens(element.attributes["role"])
-            let direction = element.attributes["dir"].flatMap(Collection.Direction.init(rawValue:))
+            let links = element.all(.link, in: opf)
+            let roles = tokens(element.attributes[.role])
+            let direction = element.attributes[.dir].flatMap(Collection.Direction.init(rawValue:))
             let expected = metadata + children + links
-            if roles.isEmpty || !roles.allSatisfy(isRole) || (direction == nil && element.attributes["dir"] != nil)
+            if roles.isEmpty || !roles.allSatisfy(isRole) || (direction == nil && element.attributes[.dir] != nil)
                 || metadata.count > 1 || (children.isEmpty && links.isEmpty)
                 || !element.elements.elementsEqual(expected, by: { $0 === $1 })
             {
                 issues.append(.init(code: .invalidPackageCollection, context: path))
             }
             let references = links.enumerated().compactMap { index, link -> Collection.Link? in
-                guard let href = link.attributes["href"], !tokens(href).isEmpty, link.elements.isEmpty else {
+                guard let href = link.attributes[.href], !tokens(href).isEmpty, link.elements.isEmpty else {
                     issues.append(.init(code: .invalidPackageCollection, context: "\(path)/link[\(index + 1)]"))
                     return nil
                 }
                 return .init(
                     href: href,
-                    relationships: tokens(link.attributes["rel"]),
-                    mediaType: link.attributes["media-type"],
-                    id: link.attributes["id"]
+                    relationships: tokens(link.attributes[.rel]),
+                    mediaType: link.attributes[.mediaType],
+                    id: link.attributes[.id]
                 )
             }
             return Collection(
                 roles: roles,
-                id: element.attributes["id"],
-                language: element.attributes["xml:lang"],
+                id: element.attributes[.id],
+                language: element.attributes[.xmlLang],
                 direction: direction,
                 metadata: metadata.first.map {
                     .init(entries: $0.elements.map(EPUBMetadataMarkup.snapshot), attributes: $0.attributes)
@@ -59,7 +59,7 @@ enum EPUBPackageCollectionMarkup {
         if !collectionIDs.isEmpty {
             var seen: Set<String> = []
             func checkIDs(_ element: Element) {
-                if let id = element.attributes["id"] ?? element.attributes["xml:id"], collectionIDs.contains(id),
+                if let id = element.attributes[.id] ?? element.attributes[.xmlID], collectionIDs.contains(id),
                     !PublicationXML.isNCName(id) || !seen.insert(id).inserted
                 {
                     issues.append(.init(code: .invalidPackageCollection, context: "ID: \(id)"))
@@ -74,7 +74,7 @@ enum EPUBPackageCollectionMarkup {
     static func identifiers(in collections: [Collection]) -> [String] {
         collections.flatMap { collection in
             let metadata = collection.metadata
-            return [collection.id, metadata?.attributes["id"]].compactMap { $0 }
+            return [collection.id, metadata?.attributes[.id]].compactMap { $0 }
                 + collection.links.compactMap(\.id) + EPUBMetadataMarkup.identifiers(in: metadata?.entries ?? [])
                 + identifiers(in: collection.children)
         }
@@ -95,9 +95,9 @@ enum EPUBPackageCollectionMarkup {
                 throw EPUB.CreationError.invalidMetadata("package/collection")
             }
             var attributes = ["role": collection.roles.joined(separator: " ")]
-            attributes["id"] = collection.id
-            attributes["dir"] = collection.direction?.rawValue
-            attributes["xml:lang"] = collection.language
+            attributes[.id] = collection.id
+            attributes[.dir] = collection.direction?.rawValue
+            attributes[.xmlLang] = collection.language
             let metadata =
                 try collection.metadata.map { metadata in
                     try RichTextXML.element(
@@ -110,11 +110,11 @@ enum EPUBPackageCollectionMarkup {
                 guard !tokens(link.href).isEmpty, link.relationships.allSatisfy({ tokens($0) == [$0] }) else {
                     throw EPUB.CreationError.invalidMetadata("package/collection/link")
                 }
-                var attributes = ["href": link.href]
-                attributes["rel"] = link.relationships.isEmpty ? nil : link.relationships.joined(separator: " ")
-                attributes["id"] = link.id
-                attributes["media-type"] = link.mediaType
-                return try RichTextXML.element("link", attributes: attributes, content: nil)
+                var attributes = [MarkupAttribute.href.rawValue: link.href]
+                attributes[.rel] = link.relationships.isEmpty ? nil : link.relationships.joined(separator: " ")
+                attributes[.id] = link.id
+                attributes[.mediaType] = link.mediaType
+                return try RichTextXML.element(.link, attributes: attributes, content: nil)
             }.joined()
             return try RichTextXML.element(
                 "collection",

@@ -8,7 +8,7 @@ final class EPUBNoteReader {
 
     func resolve(_ href: String, from source: String) throws -> ResolvedNote {
         let sourceDocument = try document(at: source)
-        guard sourceDocument.matches("html", in: XHTMLTextMarkup.namespace) else {
+        guard sourceDocument.matches(.html, in: XHTMLTextMarkup.namespace) else {
             throw NoteResolutionError.unsupportedDocument(source)
         }
         let destination: NoteLocation
@@ -25,7 +25,7 @@ final class EPUBNoteReader {
             throw NoteResolutionError.invalidReference(href)
         }
         let root = try document(at: path)
-        guard root.matches("html", in: XHTMLTextMarkup.namespace) else {
+        guard root.matches(.html, in: XHTMLTextMarkup.namespace) else {
             throw NoteResolutionError.unsupportedDocument(path)
         }
         guard let anchorPath = anchor(id, in: root), let target = anchorPath.last else {
@@ -39,7 +39,7 @@ final class EPUBNoteReader {
             blocks = [block]
         } else {
             let children = EPUB.XHTMLDocument.textBlocks(in: container)
-            if children.isEmpty && !["script", "style", "template"].contains(container.localName) {
+            if children.isEmpty && ![.script, .style, .template].contains(container.tag) {
                 let content = XHTMLTextMarkup.read(container)
                 blocks = content.isEmpty ? [] : [TextBlock(content: content, attributes: container.attributes)]
             } else {
@@ -84,8 +84,8 @@ final class EPUBNoteReader {
     private func anchor(_ id: String, in root: PublicationXML.Element) -> [PublicationXML.Element]? {
         root.path {
             $0.matchesID(id)
-                || ($0.matches("a", in: XHTMLTextMarkup.namespace)
-                    && $0.attributes["name"]?.utf8.elementsEqual(id.utf8) == true)
+                || ($0.matches(.a, in: XHTMLTextMarkup.namespace)
+                    && $0.attributes[.name]?.utf8.elementsEqual(id.utf8) == true)
         }
     }
 
@@ -93,11 +93,11 @@ final class EPUBNoteReader {
         _ target: PublicationXML.Element,
         ancestors: ArraySlice<PublicationXML.Element>
     ) -> PublicationXML.Element {
-        let containers: Set<String> = ["aside", "div", "section", "li", "dd", "p", "blockquote"]
-        if containers.contains(target.localName) || EPUB.XHTMLDocument.textBlock(for: target) != nil {
+        let containers: Set<MarkupTag> = [.aside, .div, .section, .li, .dd, .p, .blockquote]
+        if containers.contains(target.tag) || EPUB.XHTMLDocument.textBlock(for: target) != nil {
             return target
         }
-        return ancestors.reversed().first { containers.contains($0.localName) } ?? target
+        return ancestors.reversed().first { containers.contains($0.tag) } ?? target
     }
 
     private func linksBackToNote(
@@ -107,7 +107,7 @@ final class EPUBNoteReader {
         document: PublicationXML.Element
     ) -> Bool {
         element.path { candidate in
-            guard candidate.matches("a", in: XHTMLTextMarkup.namespace), let href = candidate.attributes["href"],
+            guard candidate.matches(.a, in: XHTMLTextMarkup.namespace), let href = candidate.attributes[.href],
                 case let .local(path, fragment) = resolve(href, relativeTo: source, in: document)
             else { return false }
             return NoteLocation(documentPath: path, anchor: fragment) == note

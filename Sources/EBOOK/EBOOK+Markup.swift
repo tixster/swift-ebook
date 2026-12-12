@@ -1,4 +1,4 @@
-import EBOOKCore
+public import EBOOKCore
 public import Foundation
 
 extension EBOOK {
@@ -58,7 +58,7 @@ extension EBOOK {
         public var localName: String { name.split(separator: ":").last.map(String.init) ?? name }
         public var text: String { children.map(\.text).joined() }
         public var elements: [Element] { children.compactMap(\.element) }
-        public var id: String? { attributes["id"] ?? attributes["xml:id"] }
+        public var id: String? { attributes[.id] ?? attributes[.xmlID] }
 
         /// - Parameters:
         ///   - name: Name of the element, metadata term, or contributor.
@@ -153,5 +153,37 @@ extension EBOOK.Node {
             }
             return data.isEmpty ? "<?\(target)?>" : "<?\(target) \(data)?>"
         }
+    }
+}
+
+extension EBOOK.Element {
+    public var tag: MarkupTag { .init(rawValue: localName) }
+
+    public init(_ tag: MarkupTag, attributes: [String: String] = [:], children: [EBOOK.Node] = []) {
+        self.init(tag.rawValue, attributes: attributes, children: children)
+    }
+
+    public init(_ tag: MarkupTag, text: String, attributes: [String: String] = [:]) {
+        self.init(tag.rawValue, text: text, attributes: attributes)
+    }
+
+    public subscript(child tag: MarkupTag) -> EBOOK.Element? {
+        get { self[child: tag.rawValue] }
+        set { self[child: tag.rawValue] = newValue }
+    }
+}
+
+extension EBOOK.Element {
+    /// Creates an element with typed attribute names.
+    public init(_ tag: MarkupTag, attributes: [MarkupAttribute: String], children: [EBOOK.Node] = []) {
+        self.init(
+            tag,
+            attributes: Dictionary(uniqueKeysWithValues: attributes.map { ($0.key.rawValue, $0.value) }),
+            children: children
+        )
+    }
+
+    public init(_ tag: MarkupTag, text: String, attributes: [MarkupAttribute: String]) {
+        self.init(tag, attributes: attributes, children: [.text(text)])
     }
 }

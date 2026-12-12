@@ -86,7 +86,7 @@ public enum RichText: Equatable, Sendable {
             self.linkRole = linkRole
         }
 
-        public var href: String? { attributes["href"] }
+        public var href: String? { attributes[.href] }
 
         /// Formatting represented directly by the inline element.
         public var formatting: Set<Formatting> {
@@ -113,7 +113,7 @@ public enum RichText: Equatable, Sendable {
     ///   - href: Link target, resolved relative to the containing document when relative.
     ///   - children: Nested elements or entries in document order.
     public static func link(to href: String, _ children: [RichText]) -> Self {
-        .element(.init(.link, children: children, attributes: ["href": href]))
+        .element(.init(.link, children: children, attributes: [MarkupAttribute.href.rawValue: href]))
     }
 
     public var plainText: String {

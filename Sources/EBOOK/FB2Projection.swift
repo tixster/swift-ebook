@@ -44,7 +44,7 @@ final class FB2Projection {
         for document in book.documents {
             guard ids.insert(document.id).inserted else { throw EBOOK.Failure.duplicateID(document.id) }
             guard documentLinks[document.path] == nil else { throw EBOOK.Failure.duplicatePath(document.path) }
-            let bodyID = document.root[child: "body"]?.id
+            let bodyID = document.root[child: .body]?.id
             let sectionID = EBOOK.allocateID(Self.validID(bodyID ?? document.id, fallback: "section"), used: &used)
             var anchors: [[UInt8]: String] = [:]
             for rawID in document.root.descendants().compactMap(\.id) {
@@ -87,18 +87,20 @@ final class FB2Projection {
             let group: BodyGroup
             if document.readingOrder == .linear {
                 group = .main
-            } else if let name = body.attributes["name"], ["notes", "comments"].contains(name) {
+            } else if let name = body.attributes[.name], ["notes", "comments"].contains(name) {
                 group = .notes(name)
             } else {
                 group = .chapter(document.id)
             }
             if var destination = bodies[group] {
-                let namespaces = body.attributes.filter { $0.key.hasPrefix("xmlns") || $0.key == "xml:lang" }
-                let sections = body.elements.filter { $0.localName == "section" }.map { section -> Node in
+                let namespaces = body.attributes.filter {
+                    $0.key.hasPrefix("xmlns") || $0.key == MarkupAttribute.xmlLang.rawValue
+                }
+                let sections = body.elements.filter { $0.tag == .section }.map { section -> Node in
                     var section = section
                     section.attributes.merge(namespaces) { local, _ in local }
-                    if !section.name.contains(":"), section.attributes["xmlns"] == nil {
-                        section.attributes["xmlns"] = XMLNamespace.fictionBook
+                    if !section.name.contains(":"), section.attributes[.xmlns] == nil {
+                        section.attributes[.xmlns] = XMLNamespace.fictionBook
                     }
                     return .element(section)
                 }
@@ -115,13 +117,13 @@ final class FB2Projection {
 
     func body(for document: Document) throws -> Element {
         guard let links = documentLinks[document.path] else { throw EBOOK.Failure.invalidDocument(document.id) }
-        let body = document.root[child: "body"] ?? document.root
+        let body = document.root[child: .body] ?? document.root
         let content: [Element]
-        var title = Element("title", children: [.element(.init("p", text: document.title))])
+        var title = Element(.title, children: [.element(.init(.p, text: document.title))])
         switch document.mediaType {
         case .svg:
             warn(.unsupportedElement(document: document.path, name: "svg"))
-            content = [.init("p", text: body[child: "desc"]?.text ?? body[child: "title"]?.text ?? document.title)]
+            content = [.init(.p, text: body[child: .desc]?.text ?? body[child: .title]?.text ?? document.title)]
         default:
             var nodes = body.children
             if let heading = takeTitle(from: &nodes, path: document.path, matching: document.title) {
@@ -129,55 +131,55 @@ final class FB2Projection {
             }
             content = sectionContent(nodes, from: document.path)
         }
-        let sectionAttributes = ["id": links.sectionID]
+        let sectionAttributes = [MarkupAttribute.id.rawValue: links.sectionID]
         // A section beginning with a block image needs prose or another allowed block after it.
         var section = content
         let emitted = Set(([title] + content).flatMap { $0.descendants().compactMap(\.id) } + [links.sectionID])
         for anchor in Set(links.anchors.values).subtracting(emitted).sorted() {
-            let placeholder = Element("p", attributes: ["id": anchor])
-            if section.first?.localName == "section" {
-                section.append(Element("section", children: [.element(placeholder)]))
+            let placeholder = Element(.p, attributes: [.id: anchor])
+            if section.first?.tag == .section {
+                section.append(Element(.section, children: [.element(placeholder)]))
             } else {
                 section.append(placeholder)
             }
         }
-        if section.isEmpty || (section.count == 1 && section[0].localName == "image") {
-            section.append(Element("empty-line"))
+        if section.isEmpty || (section.count == 1 && section[0].tag == .image) {
+            section.append(Element(.emptyLine))
         }
         let bodyAttributes = [
             "name": document.readingOrder == .linear ? nil : (containsNotes(body) ? "notes" : document.title),
-            "xml:lang": body.attributes["xml:lang"] ?? document.root.attributes["xml:lang"]
-                ?? document.root.attributes["lang"],
+            MarkupAttribute.xmlLang.rawValue: body.attributes[.xmlLang] ?? document.root.attributes[.xmlLang]
+                ?? document.root.attributes[.lang],
         ].compactMapValues { $0 }
         var seen: Set<String> = []
         func uniqueAnchors(_ element: Element) -> Element {
             var element = element
             if let id = element.id, !seen.insert(id).inserted {
-                element.attributes["id"] = nil
-                element.attributes["xml:id"] = nil
+                element.attributes[.id] = nil
+                element.attributes[.xmlID] = nil
             }
             element.children = element.children.map { $0.element.map { .element(uniqueAnchors($0)) } ?? $0 }
             return element
         }
         let contents = uniqueAnchors(
-            Element("section", attributes: sectionAttributes, children: ([title] + section).map(Node.element))
+            Element(.section, attributes: sectionAttributes, children: ([title] + section).map(Node.element))
         )
-        return Element("body", attributes: bodyAttributes, children: [.element(contents)])
+        return Element(.body, attributes: bodyAttributes, children: [.element(contents)])
     }
 
     func image(resourceID: String) -> Element? {
         guard let resource = resourcesByID[resourceID], Self.supportsImage(resource.mediaType) else { return nil }
-        return Element("image", attributes: ["xlink:href": fragmentHref(resource.binaryID)])
+        return Element(.image, attributes: [.xlinkHref: fragmentHref(resource.binaryID)])
     }
 
     private func takeTitle(from nodes: inout [Node], path: String, matching title: String? = nil) -> Element? {
         guard let index = nodes.firstIndex(where: { $0.element != nil || $0.text.contains { !$0.isWhitespace } }),
             let heading = nodes[index].element
         else { return nil }
-        let headings = heading.localName == "header" ? heading.elements : [heading]
+        let headings = heading.tag == .header ? heading.elements : [heading]
         guard !headings.isEmpty,
-            headings.allSatisfy({ ["h1", "h2", "h3", "h4", "h5", "h6"].contains($0.localName) }),
-            heading.localName != "header"
+            headings.allSatisfy({ $0.tag.headingLevel != nil }),
+            heading.tag != .header
                 || heading.children.allSatisfy({ $0.element != nil || $0.text.allSatisfy(\.isWhitespace) }),
             title == nil || heading.text == title
         else { return nil }
@@ -186,12 +188,12 @@ final class FB2Projection {
         }
         guard !paragraphs.isEmpty else { return nil }
         nodes.remove(at: index)
-        return Element("title", children: paragraphs.map(Node.element))
+        return Element(.title, children: paragraphs.map(Node.element))
     }
 
     // FB2 allows either subsections or prose. Group adjacent prose when both occur.
     private func sectionContent(_ children: [Node], from path: String) -> [Element] {
-        guard children.contains(where: { $0.element?.localName == "section" }) else {
+        guard children.contains(where: { $0.element?.tag == .section }) else {
             return blocks(children, from: path)
         }
         var result: [Element] = []
@@ -200,11 +202,11 @@ final class FB2Projection {
             var content = blocks(prose, from: path)
             prose.removeAll(keepingCapacity: true)
             guard !content.isEmpty else { return }
-            if content.count == 1 && content[0].localName == "image" { content.append(Element("empty-line")) }
-            result.append(Element("section", children: content.map(Node.element)))
+            if content.count == 1 && content[0].tag == .image { content.append(Element(.emptyLine)) }
+            result.append(Element(.section, children: content.map(Node.element)))
         }
         for node in children {
-            guard let section = node.element, section.localName == "section" else {
+            guard let section = node.element, section.tag == .section else {
                 prose.append(node)
                 continue
             }
@@ -212,12 +214,12 @@ final class FB2Projection {
             var nodes = section.children
             let title = takeTitle(from: &nodes, path: path).map { [Node.element($0)] } ?? []
             var content = sectionContent(nodes, from: path)
-            if content.isEmpty || (content.count == 1 && content[0].localName == "image") {
-                content.append(Element("empty-line"))
+            if content.isEmpty || (content.count == 1 && content[0].tag == .image) {
+                content.append(Element(.emptyLine))
             }
             result.append(
                 Element(
-                    "section",
+                    .section,
                     attributes: attributes(section, from: path),
                     children: title + content.map(Node.element)
                 )
@@ -244,70 +246,70 @@ final class FB2Projection {
                 runs.append(child)
                 continue
             }
-            switch element.localName.lowercased() {
-            case "p", "h1", "h2", "h3", "h4", "h5", "h6", "dt", "figcaption", "address":
+            switch MarkupTag(rawValue: element.localName.lowercased()) {
+            case .p, .h1, .h2, .h3, .h4, .h5, .h6, .dt, .figcaption, .address:
                 flush()
-                let tag = element.localName.hasPrefix("h") ? "subtitle" : "p"
+                let tag: MarkupTag = element.tag.headingLevel != nil ? .subtitle : .p
                 blocks += paragraphLines(
                     element.children,
                     tag: tag,
                     attributes: attributes(element, from: path),
                     from: path
                 )
-            case "div" where hasClass("poem", on: element):
+            case .div where hasClass("poem", on: element):
                 flush()
                 blocks += poetry(element, from: path)
-            case "div" where hasClass("empty-line", on: element):
+            case .div where hasClass("empty-line", on: element):
                 flush()
-                blocks.append(Element("empty-line"))
-            case "div", "section", "article", "main", "aside", "header", "footer", "figure", "details", "summary",
-                "dl", "dd", "nav", "body", "level", "level1", "level2", "level3", "level4", "level5", "level6":
+                blocks.append(Element(.emptyLine))
+            case .div, .section, .article, .main, .aside, .header, .footer, .figure, .details, .summary,
+                .dl, .dd, .nav, .body, .level, .level1, .level2, .level3, .level4, .level5, .level6:
                 flush()
-                if element.localName == "section" { warn(.flattenedSection(document: path, id: element.id)) }
+                if element.tag == .section { warn(.flattenedSection(document: path, id: element.id)) }
                 var nested = self.blocks(element.children, from: path)
                 attachAnchor(of: element, to: &nested, from: path)
                 blocks += nested
-            case "ol", "ul", "menu":
+            case .ol, .ul, .menu:
                 flush()
                 warn(.listConvertedToText(document: path))
                 var nested = list(element, from: path)
                 attachAnchor(of: element, to: &nested, from: path)
                 blocks += nested
-            case "table":
+            case .table:
                 flush()
                 blocks += table(element, from: path)
-            case "blockquote":
+            case .blockquote:
                 flush()
                 let content = self.blocks(element.children, from: path).map { block -> Element in
-                    switch block.localName {
-                    case "p", "poem", "subtitle", "table", "empty-line": block
-                    case "image": Element("p", children: [.element(block)])
-                    default: Element("p", text: block.text)
+                    switch block.tag {
+                    case .p, .poem, .subtitle, .table, .emptyLine: block
+                    case .image: Element(.p, children: [.element(block)])
+                    default: Element(.p, text: block.text)
                     }
                 }
                 blocks.append(
-                    Element("cite", attributes: attributes(element, from: path), children: content.map(Node.element))
+                    Element(.cite, attributes: attributes(element, from: path), children: content.map(Node.element))
                 )
-            case "pre":
+            case .pre:
                 flush()
                 let attrs = attributes(element, from: path)
                 blocks += element.text.components(separatedBy: .newlines).enumerated().map { index, line in
-                    Element("p", attributes: index == 0 ? attrs : [:], children: [.element(.init("code", text: line))])
+                    Element(.p, attributes: index == 0 ? attrs : [:], children: [.element(.init(.code, text: line))])
                 }
-            case "hr":
+            case .hr:
                 flush()
                 attachAnchor(of: element, to: &blocks, from: path, append: true)
-                blocks.append(Element("empty-line"))
-            case "img" where runs.allSatisfy({ $0.text.allSatisfy(\.isWhitespace) && $0.element == nil }):
+                blocks.append(Element(.emptyLine))
+            case .img where runs.allSatisfy({ $0.text.allSatisfy(\.isWhitespace) && $0.element == nil }):
                 flush()
                 let image = convertedImage(element, from: path)
                 if let image, started {
                     blocks.append(image)
                 } else if let image {
-                    blocks.append(Element("p", children: [.element(image)]))
+                    blocks.append(Element(.p, children: [.element(image)]))
                 } else {
-                    warn(.imageReplaced(document: path, source: element.attributes["src"]))
-                    blocks.append(Element("p", text: imageAlt(element), attributes: attributes(element, from: path)))
+                    warn(.imageReplaced(document: path, source: element.attributes[.src]))
+                    blocks.append(Element(.p, text: imageAlt(element), attributes: attributes(element, from: path)))
                 }
             default:
                 runs.append(child)
@@ -319,14 +321,14 @@ final class FB2Projection {
     }
 
     private func hasClass(_ name: String, on element: Element) -> Bool {
-        element.attributes["class"]?.split(whereSeparator: \.isWhitespace).contains(Substring(name)) ?? false
+        element.attributes[.class]?.split(whereSeparator: \.isWhitespace).contains(Substring(name)) ?? false
     }
 
     private func poetry(_ poem: Element, from path: String) -> [Element] {
         let stanzas = poem.elements.filter { hasClass("stanza", on: $0) }.compactMap { stanza -> Element? in
             let verses = stanza.elements.filter { hasClass("verse", on: $0) }.map { verse in
                 Element(
-                    "v",
+                    .v,
                     attributes: attributes(verse, from: path),
                     children: verse.children.flatMap {
                         inline($0, from: path)
@@ -334,71 +336,71 @@ final class FB2Projection {
                 )
             }
             guard !verses.isEmpty else { return nil }
-            return Element("stanza", children: verses.map(Node.element))
+            return Element(.stanza, children: verses.map(Node.element))
         }
         guard !stanzas.isEmpty else { return blocks(poem.children, from: path) }
 
         func title(_ item: Element) -> Element {
             let lines = item.elements.map { line in
-                Element("p", children: line.children.flatMap { inline($0, from: path) })
+                Element(.p, children: line.children.flatMap { inline($0, from: path) })
             }
-            return Element("title", children: lines.map(Node.element))
+            return Element(.title, children: lines.map(Node.element))
         }
 
-        var children = poem[child: "header"].map { [title($0)] } ?? []
+        var children = poem[child: .header].map { [title($0)] } ?? []
         children += stanzas
-        children += poem.elements.filter { hasClass("text-author", on: $0) }.map { author in
-            Element("text-author", children: author.children.flatMap { inline($0, from: path) })
+        children += poem.elements.filter { hasClass(MarkupTag.textAuthor.rawValue, on: $0) }.map { author in
+            Element(.textAuthor, children: author.children.flatMap { inline($0, from: path) })
         }
-        if let date = poem[child: "time"] {
-            children.append(Element("date", text: date.text))
+        if let date = poem[child: .time] {
+            children.append(Element(.date, text: date.text))
         }
-        return [Element("poem", attributes: attributes(poem, from: path), children: children.map(Node.element))]
+        return [Element(.poem, attributes: attributes(poem, from: path), children: children.map(Node.element))]
     }
 
     private func paragraphLines(
         _ nodes: [Node],
-        tag: String = "p",
+        tag: MarkupTag = .p,
         attributes: [String: String] = [:],
         from path: String
     ) -> [Element] {
         var lines: [[Node]] = [[]]
         for node in nodes {
-            if node.element?.localName == "br" { lines.append([]) } else { lines[lines.count - 1].append(node) }
+            if node.element?.tag == .br { lines.append([]) } else { lines[lines.count - 1].append(node) }
         }
         return lines.enumerated().flatMap { index, line -> [Element] in
             var attrs = index == 0 ? attributes : [:]
-            var emitted = Set(attrs["id"].map { [$0] } ?? [])
+            var emitted = Set(attrs[.id].map { [$0] } ?? [])
             let anchors = line.flatMap { $0.element?.descendants() ?? [] }.compactMap { element in
                 element.id.flatMap { documentLinks[path]?.anchors[Array($0.utf8)] }
             }.filter { emitted.insert($0).inserted }
             let extra: [String]
-            if attrs["id"] == nil, let first = anchors.first {
-                attrs["id"] = first
+            if attrs[.id] == nil, let first = anchors.first {
+                attrs[.id] = first
                 extra = Array(anchors.dropFirst())
             } else {
                 extra = anchors
             }
             let paragraph = Element(tag, attributes: attrs, children: line.flatMap { inline($0, from: path) })
-            return extra.map { Element("p", attributes: ["id": $0]) } + [paragraph]
+            return extra.map { Element(.p, attributes: [.id: $0]) } + [paragraph]
         }
     }
 
     private func list(_ list: Element, from path: String) -> [Element] {
-        let items = list.elements.filter { $0.localName == "li" }
-        let reversed = list.attributes["reversed"] != nil
-        var number = list.attributes["start"].flatMap(Int.init) ?? (reversed ? items.count : 1)
+        let items = list.elements.filter { $0.tag == .li }
+        let reversed = list.attributes[.reversed] != nil
+        var number = list.attributes[.start].flatMap(Int.init) ?? (reversed ? items.count : 1)
         var result: [Element] = []
         for item in items {
-            number = item.attributes["value"].flatMap(Int.init) ?? number
-            let marker = list.localName == "ol" ? "\(number). " : "• "
+            number = item.attributes[.value].flatMap(Int.init) ?? number
+            let marker = list.tag == .ol ? "\(number). " : "• "
             let next = number.addingReportingOverflow(reversed ? -1 : 1)
             if !next.overflow { number = next.partialValue }
             var itemBlocks = blocks(item.children, from: path)
-            if itemBlocks.first?.localName == "p" {
+            if itemBlocks.first?.tag == .p {
                 itemBlocks[0].children.insert(.text(marker), at: 0)
             } else {
-                itemBlocks.insert(Element("p", text: marker), at: 0)
+                itemBlocks.insert(Element(.p, text: marker), at: 0)
             }
             attachAnchor(of: item, to: &itemBlocks, from: path)
             result += itemBlocks
@@ -408,25 +410,25 @@ final class FB2Projection {
 
     private func table(_ table: Element, from path: String) -> [Element] {
         let rows = table.elements.flatMap { child -> [Element] in
-            switch child.localName {
-            case "tr": [child]
-            case "thead", "tbody", "tfoot": child.elements.filter { $0.localName == "tr" }
+            switch child.tag {
+            case .tr: [child]
+            case .thead, .tbody, .tfoot: child.elements.filter { $0.tag == .tr }
             default: []
             }
         }
         let convertedRows = rows.compactMap { row -> Element? in
-            let cells = row.elements.filter { ["th", "td"].contains($0.localName) }.map { cell in
+            let cells = row.elements.filter { [.th, .td].contains($0.tag) }.map { cell in
                 var attributes = attributes(cell, from: path)
                 for span in ["rowspan", "colspan"] {
                     if let value = cell.attributes[span], let spanValue = Int(value), spanValue > 0 {
                         attributes[span] = String(spanValue)
                     }
                 }
-                if let align = cell.attributes["align"], ["left", "right", "center"].contains(align) {
-                    attributes["align"] = align
+                if let align = cell.attributes[.align], ["left", "right", "center"].contains(align) {
+                    attributes[.align] = align
                 }
-                if let align = cell.attributes["valign"], ["top", "middle", "bottom"].contains(align) {
-                    attributes["valign"] = align
+                if let align = cell.attributes[.valign], ["top", "middle", "bottom"].contains(align) {
+                    attributes[.valign] = align
                 }
                 return Element(
                     cell.localName,
@@ -436,16 +438,16 @@ final class FB2Projection {
             }
             guard !cells.isEmpty else { return nil }
             var attributes: [String: String] = [:]
-            if let align = row.attributes["align"], ["left", "right", "center"].contains(align) {
-                attributes["align"] = align
+            if let align = row.attributes[.align], ["left", "right", "center"].contains(align) {
+                attributes[.align] = align
             }
-            return Element("tr", attributes: attributes, children: cells.map(Node.element))
+            return Element(.tr, attributes: attributes, children: cells.map(Node.element))
         }
         var result: [Element] = []
-        if let caption = table[child: "caption"] {
+        if let caption = table[child: .caption] {
             result += paragraphLines(
                 caption.children,
-                tag: "subtitle",
+                tag: .subtitle,
                 attributes: attributes(caption, from: path),
                 from: path
             )
@@ -454,7 +456,7 @@ final class FB2Projection {
             result += paragraphLines(table.children, attributes: attributes(table, from: path), from: path)
         } else {
             result.append(
-                Element("table", attributes: attributes(table, from: path), children: convertedRows.map(Node.element))
+                Element(.table, attributes: attributes(table, from: path), children: convertedRows.map(Node.element))
             )
         }
         return result
@@ -465,77 +467,79 @@ final class FB2Projection {
             if case .text = node { return [node] }
             return []
         }
-        let name = element.localName.lowercased()
-        if ["script", "style", "source", "track", "head", "template"].contains(name) { return [] }
-        if name == "br" { return [.text(" ")] }
-        if name == "img" {
+        let name = MarkupTag(rawValue: element.localName.lowercased())
+        if [.script, .style, .source, .track, .head, .template].contains(name) { return [] }
+        if name == .br { return [.text(" ")] }
+        if name == .img {
             if !insideLink, let image = convertedImage(element, from: path, inline: true) { return [.element(image)] }
-            warn(.imageReplaced(document: path, source: element.attributes["src"]))
+            warn(.imageReplaced(document: path, source: element.attributes[.src]))
             return [.text(imageAlt(element))]
         }
-        if ["svg", "math", "video", "audio", "object", "iframe"].contains(name) {
-            warn(.unsupportedElement(document: path, name: name))
+        if [.svg, .math, .video, .audio, .object, .iframe].contains(name) {
+            warn(.unsupportedElement(document: path, name: name.rawValue))
         }
-        if ["svg", "math"].contains(name) {
+        if [.svg, .math].contains(name) {
             return [
                 .text(
-                    element.attributes["aria-label"] ?? element[child: "desc"]?.text
-                        ?? element[child: "title"]?.text ?? element.text
+                    element.attributes[.ariaLabel] ?? element[child: .desc]?.text
+                        ?? element[child: .title]?.text ?? element.text
                 )
             ]
         }
-        if ["video", "audio", "object", "iframe"].contains(name) {
-            let label = element.attributes["aria-label"] ?? element.text
+        if [.video, .audio, .object, .iframe].contains(name) {
+            let label = element.attributes[.ariaLabel] ?? element.text
             if !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return [.text(label)] }
-            if name == "video", let poster = element.attributes["poster"],
-                let image = convertedImage(Element("img", attributes: ["src": poster]), from: path, inline: true)
+            if name == .video, let poster = element.attributes[.poster],
+                let image = convertedImage(Element(.img, attributes: [.src: poster]), from: path, inline: true)
             {
                 return [.element(image)]
             }
-            if !insideLink, let url = element.attributes["src"] ?? element.attributes["data"],
+            if !insideLink, let url = element.attributes[.src] ?? element.attributes[.data],
                 let href = href(url, from: path)
             {
                 return [
-                    .element(Element("a", text: element.attributes["title"] ?? name, attributes: ["xlink:href": href]))
+                    .element(
+                        Element(.a, text: element.attributes[.title] ?? name.rawValue, attributes: [.xlinkHref: href])
+                    )
                 ]
             }
             return []
         }
-        let children = element.children.flatMap { inline($0, from: path, insideLink: insideLink || name == "a") }
-        if name == "a", !insideLink, let url = element.attributes["href"], let href = href(url, from: path) {
-            var attributes = ["xlink:href": href]
-            if roles(element).contains("noteref") { attributes["type"] = "note" }
-            return [.element(Element("a", attributes: attributes, children: children))]
+        let children = element.children.flatMap { inline($0, from: path, insideLink: insideLink || name == .a) }
+        if name == .a, !insideLink, let url = element.attributes[.href], let href = href(url, from: path) {
+            var attributes = [MarkupAttribute.xlinkHref.rawValue: href]
+            if roles(element).contains("noteref") { attributes[.type] = "note" }
+            return [.element(Element(.a, attributes: attributes, children: children))]
         }
-        let styles: [String: String] = [
-            "strong": "strong", "b": "strong", "em": "emphasis", "i": "emphasis",
-            "s": "strikethrough", "strike": "strikethrough", "del": "strikethrough", "sub": "sub", "sup": "sup",
-            "code": "code", "kbd": "code", "samp": "code", "tt": "code", "var": "emphasis", "dfn": "emphasis",
+        let styles: [MarkupTag: MarkupTag] = [
+            .strong: .strong, .b: .strong, .em: .emphasis, .i: .emphasis,
+            .s: .strikethrough, .strike: .strikethrough, .del: .strikethrough, .sub: .sub, .sup: .sup,
+            .code: .code, .kbd: .code, .samp: .code, .tt: .code, .var: .emphasis, .dfn: .emphasis,
         ]
-        var tags = cssStyles(element.attributes["style"])
+        var tags = cssStyles(element.attributes[.style])
         if let native = styles[name], !tags.contains(native) { tags.insert(native, at: 0) }
         let formatted = tags.reversed().reduce(children) { body, tag in
             [.element(Element(tag, children: body))]
         }
-        if name == "q" { return [.text("“")] + formatted + [.text("”")] }
-        if name == "span", let style = element.attributes["class"]?.split(whereSeparator: \.isWhitespace).first {
-            return [.element(Element("style", attributes: ["name": String(style)], children: formatted))]
+        if name == .q { return [.text("“")] + formatted + [.text("”")] }
+        if name == .span, let style = element.attributes[.class]?.split(whereSeparator: \.isWhitespace).first {
+            return [.element(Element(.style, attributes: [.name: String(style)], children: formatted))]
         }
-        if name == "u" || name == "ins" || name == "mark" || declaredUnderline(element.attributes["style"]) {
+        if name == .u || name == .ins || name == .mark || declaredUnderline(element.attributes[.style]) {
             return [
                 .element(
                     Element(
-                        "style",
-                        attributes: ["name": name == "mark" ? "highlight" : "underline"],
+                        .style,
+                        attributes: ["name": name == .mark ? "highlight" : "underline"],
                         children: formatted
                     )
                 )
             ]
         }
-        if name == "ruby" {
-            let base = element.children.filter { !["rt", "rp"].contains($0.element?.localName ?? "") }
+        if name == .ruby {
+            let base = element.children.filter { $0.element?.tag != .rt && $0.element?.tag != .rp }
                 .flatMap { inline($0, from: path, insideLink: insideLink) }
-            let gloss = element.elements.filter { $0.localName == "rt" }.map(\.text).joined(separator: " ")
+            let gloss = element.elements.filter { $0.tag == .rt }.map(\.text).joined(separator: " ")
             return gloss.isEmpty ? base : base + [.text(" (\(gloss))")]
         }
         return formatted
@@ -549,7 +553,7 @@ final class FB2Projection {
         } ?? false
     }
 
-    private func cssStyles(_ declarations: String?) -> [String] {
+    private func cssStyles(_ declarations: String?) -> [MarkupTag] {
         var properties: [String: String] = [:]
         for declaration in declarations?.lowercased().split(separator: ";") ?? [] {
             let pair = declaration.split(separator: ":", maxSplits: 1)
@@ -558,27 +562,27 @@ final class FB2Projection {
                     pair[1].trimmingCharacters(in: .whitespaces)
             }
         }
-        var tags: [String] = []
+        var tags: [MarkupTag] = []
         if let weight = properties["font-weight"], ["bold", "bolder"].contains(weight) || (Int(weight) ?? 0) >= 600 {
-            tags.append("strong")
+            tags.append(.strong)
         }
         if let italic = properties["font-style"], italic.hasPrefix("italic") || italic.hasPrefix("oblique") {
-            tags.append("emphasis")
+            tags.append(.emphasis)
         }
         if (properties["text-decoration-line"] ?? properties["text-decoration"])?.contains("line-through") == true {
-            tags.append("strikethrough")
+            tags.append(.strikethrough)
         }
         if let alignment = properties["vertical-align"], ["sub", "super"].contains(alignment) {
-            tags.append(alignment == "super" ? "sup" : "sub")
+            tags.append(alignment == "super" ? .sup : .sub)
         }
-        if properties["font-family"]?.contains("monospace") == true { tags.append("code") }
+        if properties["font-family"]?.contains("monospace") == true { tags.append(.code) }
         return tags
     }
 
     private func attributes(_ element: Element, from path: String) -> [String: String] {
         var result: [String: String] = [:]
-        result["id"] = element.id.flatMap { documentLinks[path]?.anchors[Array($0.utf8)] }
-        result["xml:lang"] = element.attributes["xml:lang"] ?? element.attributes["lang"]
+        result[.id] = element.id.flatMap { documentLinks[path]?.anchors[Array($0.utf8)] }
+        result[.xmlLang] = element.attributes[.xmlLang] ?? element.attributes[.lang]
         return result
     }
 
@@ -586,12 +590,12 @@ final class FB2Projection {
     {
         let attrs = attributes(element, from: path)
         guard !attrs.isEmpty else { return }
-        if !append, !blocks.isEmpty, blocks[0].localName == "p",
-            blocks[0].attributes["id"] == nil
+        if !append, !blocks.isEmpty, blocks[0].tag == .p,
+            blocks[0].attributes[.id] == nil
         {
             blocks[0].attributes.merge(attrs) { first, _ in first }
         } else {
-            blocks.insert(Element("p", attributes: attrs), at: append ? blocks.endIndex : 0)
+            blocks.insert(Element(.p, attributes: attrs), at: append ? blocks.endIndex : 0)
         }
     }
 
@@ -614,19 +618,19 @@ final class FB2Projection {
     }
 
     private func convertedImage(_ image: Element, from path: String, inline: Bool = false) -> Element? {
-        guard let url = image.attributes["src"],
+        guard let url = image.attributes[.src],
             case let .local(destination, _) = PublicationURL.linkDestination(url, relativeTo: path),
             let asset = resourcesByPath[destination], Self.supportsImage(asset.mediaType)
         else { return nil }
         var attributes = inline ? [:] : attributes(image, from: path)
-        attributes["xlink:href"] = fragmentHref(asset.binaryID)
-        attributes["alt"] = image.attributes["alt"]
-        if !inline { attributes["title"] = image.attributes["title"] }
-        return Element("image", attributes: attributes)
+        attributes[.xlinkHref] = fragmentHref(asset.binaryID)
+        attributes[.alt] = image.attributes[.alt]
+        if !inline { attributes[.title] = image.attributes[.title] }
+        return Element(.image, attributes: attributes)
     }
 
     private func imageAlt(_ image: Element) -> String {
-        image.attributes["alt"] ?? image.attributes["aria-label"] ?? image.attributes["title"] ?? ""
+        image.attributes[.alt] ?? image.attributes[.ariaLabel] ?? image.attributes[.title] ?? ""
     }
 
     private func containsNotes(_ body: Element) -> Bool {
@@ -637,8 +641,8 @@ final class FB2Projection {
 
     private func roles(_ element: Element) -> Set<String> {
         let types =
-            element.attributes["epub:type"] ?? element.linkedAttribute("type", namespace: XMLNamespace.epub) ?? ""
-        let roles = element.attributes["role"]?.split(whereSeparator: \.isWhitespace) ?? []
+            element.attributes[.epubType] ?? element.linkedAttribute("type", namespace: XMLNamespace.epub) ?? ""
+        let roles = element.attributes[.role]?.split(whereSeparator: \.isWhitespace) ?? []
         return Set(
             types.split(whereSeparator: \.isWhitespace).map(String.init)
                 + roles.filter { $0.hasPrefix("doc-") }.map { String($0.dropFirst(4)) }

@@ -32,10 +32,10 @@ enum EPUBMediaOverlayPackage {
         var classes: [String: String] = [:]
         var seenDurations: Set<String> = []
         for element in elements {
-            guard let property = element.attributes["property"], let term = prefixes.localName(of: property) else {
+            guard let property = element.attributes[.property], let term = prefixes.localName(of: property) else {
                 continue
             }
-            let refines = element.attributes["refines"]
+            let refines = element.attributes[.refines]
             switch term {
             case "duration":
                 let context = refines ?? "media:duration"
@@ -76,9 +76,9 @@ enum EPUBMediaOverlayPackage {
         var elements: [String] = []
         func add(_ property: String, _ value: String, refines: String? = nil) throws {
             var attributes = ["property": "media:" + property]
-            attributes["refines"] = refines
+            attributes[.refines] = refines
             elements.append(
-                try RichTextXML.element("meta", attributes: attributes, content: PublicationXML.escape(value))
+                try RichTextXML.element(.meta, attributes: attributes, content: PublicationXML.escape(value))
             )
         }
         if let duration = metadata.duration { try add("duration", EPUBSMILClock.format(duration)) }

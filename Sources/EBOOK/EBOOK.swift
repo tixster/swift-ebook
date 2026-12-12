@@ -77,10 +77,10 @@ public struct EBOOK: Sendable {
 
         /// The XHTML body or the contents of the document's root for other markup.
         public var content: [Node] {
-            get { root[child: "body"]?.children ?? root.children }
+            get { root[child: .body]?.children ?? root.children }
             set {
-                if root[child: "body"] != nil {
-                    root[child: "body"]?.children = newValue
+                if root[child: .body] != nil {
+                    root[child: .body]?.children = newValue
                 } else {
                     root.children = newValue
                 }
@@ -133,8 +133,8 @@ public struct EBOOK: Sendable {
             content: [Node]
         ) {
             var attributes = ["xmlns": XMLNamespace.xhtml, "xmlns:epub": XMLNamespace.epub]
-            attributes["xml:lang"] = language
-            attributes["lang"] = language
+            attributes[.xmlLang] = language
+            attributes[.lang] = language
             self.init(
                 id: id,
                 title: title,
@@ -144,8 +144,8 @@ public struct EBOOK: Sendable {
                     "html",
                     attributes: attributes,
                     children: [
-                        .element(.init("head", children: [.element(.init("title", text: title))])),
-                        .element(.init("body", children: content)),
+                        .element(.init(.head, children: [.element(.init(.title, text: title))])),
+                        .element(.init(.body, children: content)),
                     ]
                 )
             )

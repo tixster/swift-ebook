@@ -15,6 +15,7 @@ extension FB2 {
     ///   - url: URL to read from or write to.
     ///   - mode: Reading or validation mode to apply to the operation.
     ///   - archiveEntry: Path to the FictionBook entry inside the ZIP archive.
+    ///   - limits: Limits on raw XML size or ZIP entry counts and uncompressed sizes.
     public init(
         contentsOf url: URL,
         mode: ReadingMode = .strict,
@@ -40,6 +41,7 @@ extension FB2 {
     ///   - data: Bytes of the publication or resource being read or stored.
     ///   - mode: Reading or validation mode to apply to the operation.
     ///   - archiveEntry: Path to the FictionBook entry inside the ZIP archive.
+    ///   - limits: Limits on raw XML size or ZIP entry counts and uncompressed sizes.
     public init(
         data: Data,
         mode: ReadingMode = .strict,
@@ -58,7 +60,8 @@ extension FB2 {
 
     /// - Parameters:
     ///   - container: Plain XML or ZIP packaging for the serialized document.
-    public func data(container: Container = .xml) throws -> Data {
+    ///   - compression: ZIP entry compression, ignored for raw XML.
+    public func data(container: Container = .xml, compression: PublicationCompression = .deflate) throws -> Data {
         let xml = try serializedXML()
         switch container {
         case .xml:
@@ -69,7 +72,7 @@ extension FB2 {
                 with: "book.fb2",
                 type: .file,
                 uncompressedSize: Int64(xml.count),
-                compressionMethod: .deflate
+                compressionMethod: compression == .stored ? .none : .deflate
             ) { position, size in
                 let offset = Int(position)
                 return xml.subdata(in: offset..<offset + size)
@@ -82,8 +85,9 @@ extension FB2 {
     /// - Parameters:
     ///   - url: URL to read from or write to.
     ///   - container: Plain XML or ZIP packaging for the serialized document.
-    public func write(to url: URL, container: Container = .xml) throws {
-        try data(container: container).write(to: url, options: .atomic)
+    ///   - compression: ZIP entry compression, ignored for raw XML.
+    public func write(to url: URL, container: Container = .xml, compression: PublicationCompression = .deflate) throws {
+        try data(container: container, compression: compression).write(to: url, options: .atomic)
     }
 }
 

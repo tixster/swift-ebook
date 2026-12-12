@@ -32,8 +32,8 @@ struct EPUBNotes {
             let referenceID = registry.allocateID("note-ref")
             let entry = try registry.register(reference.note, backlink: "\(sourceHref)#\(referenceID)")
             let attributes = [
-                "id": referenceID,
-                "href": EPUBArchive.href(for: path) + fragmentHref(entry.anchor),
+                MarkupAttribute.id.rawValue: referenceID,
+                MarkupAttribute.href.rawValue: EPUBArchive.href(for: path) + fragmentHref(entry.anchor),
             ]
             return .element(
                 .init(
@@ -55,21 +55,21 @@ struct EPUBNotes {
     ) throws -> EPUB.Asset {
         let header = TextBlock(.heading(level: 1), content: [.text(title)])
         let notes = try registry.entries.map { entry in
-            var attributes = ["id": entry.anchor]
-            let tag: String
+            var attributes = [MarkupAttribute.id.rawValue: entry.anchor]
+            let tag: MarkupTag
             switch version {
             case .epub2:
-                tag = "div"
+                tag = .div
             case .epub3:
-                tag = "aside"
-                attributes["epub:type"] = "footnote"
-                attributes["role"] = "doc-footnote"
+                tag = .aside
+                attributes[.epubType] = "footnote"
+                attributes[.role] = "doc-footnote"
             }
 
             let backlinks: [RichText] = entry.backlinks.enumerated().flatMap { index, href -> [RichText] in
                 let label = entry.backlinks.count == 1 ? "↩" : "↩ \(index + 1)"
                 let link = RichText.element(
-                    .init(.link, children: [.text(label)], attributes: ["href": href], linkRole: .backlink)
+                    .init(.link, children: [.text(label)], attributes: [MarkupAttribute.href.rawValue: href], linkRole: .backlink)
                 )
                 return index == 0 ? [link] : [.text(" "), link]
             }

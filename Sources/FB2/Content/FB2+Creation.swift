@@ -424,7 +424,7 @@ extension FB2 {
         for attachment in attachments { try writer.attachment(attachment) }
         let styles = try stylesheets.map { sheet in
             try RichTextXML.element(
-                "stylesheet",
+                .stylesheet,
                 attributes: ["type": sheet.mediaType],
                 content: PublicationXML.escape(sheet.content)
             )
@@ -440,13 +440,13 @@ extension FB2 {
             notesBody == nil && automaticNotes.isEmpty
             ? ""
             : try RichTextXML.element(
-                "body",
-                attributes: ["name": "notes", "xml:lang": notesBody?.language].compactMapValues { $0 },
+                .body,
+                attributes: ["name": "notes", MarkupAttribute.xmlLang.rawValue: notesBody?.language].compactMapValues { $0 },
                 content: explicitNotes + automaticNotes
             )
         let mainBody = try RichTextXML.element(
-            "body",
-            attributes: body.language.map { ["xml:lang": $0] } ?? [:],
+            .body,
+            attributes: body.language.map { [MarkupAttribute.xmlLang.rawValue: $0] } ?? [:],
             content: main
         )
         let xml = """

@@ -33,22 +33,22 @@ struct EPUBLinkValidator {
             }
 
             func visit(_ element: PublicationXML.Element) {
-                let id = element.attributes["id"]
+                let id = element.attributes[.id]
                 if let id { record(id) }
-                if let xmlID = element.attributes["xml:id"], id?.utf8.elementsEqual(xmlID.utf8) != true {
+                if let xmlID = element.attributes[.xmlID], id?.utf8.elementsEqual(xmlID.utf8) != true {
                     record(xmlID)
                 }
-                if element.matches("a", in: xhtml), let name = element.attributes["name"] {
+                if element.matches(.a, in: xhtml), let name = element.attributes[.name] {
                     names.insert(Array(name.utf8))
                 }
 
                 switch (element.namespace ?? "", element.localName) {
                 case (xhtml, "a"), (xhtml, "area"), (dtbook, "a"), (svg, "a"):
-                    if let href = element.attributes["href"] ?? element.attribute("href", in: xlink) {
+                    if let href = element.attributes[.href] ?? element.attribute(.href, in: xlink) {
                         links.append(href)
                     }
                 case (ncx, "content"):
-                    if let href = element.attributes["src"] { links.append(href) }
+                    if let href = element.attributes[.src] { links.append(href) }
                 default: break
                 }
                 for child in element.elements { visit(child) }

@@ -1,7 +1,7 @@
 import Foundation
 
 package protocol IllustrationMarkup {
-    var localName: String { get }
+    var tag: MarkupTag { get }
     var attributes: [String: String] { get }
     var elements: [Self] { get }
     var text: String { get }
@@ -82,13 +82,13 @@ package struct AssetLink {
 
 extension IllustrationMarkup {
     package func assetLinks(in path: String) -> [AssetLink] {
-        let base = elements.first { $0.localName == "head" }?.elements
-            .first { $0.localName == "base" && $0.attributes["href"] != nil }?.attributes["href"]
+        let base = elements.first { $0.tag == .head }?.elements
+            .first { $0.tag == .base && $0.attributes[.href] != nil }?.attributes[.href]
         var result: [AssetLink] = []
         func visit(_ node: Self, relativeTo parent: String) {
-            if ["base", "template"].contains(node.localName) { return }
+            if [.base, .template].contains(node.tag) { return }
             var directory = parent
-            if let value = node.attributes["xml:base"] {
+            if let value = node.attributes[.xmlBase] {
                 guard
                     case let .local(resolved, _) = PublicationURL.linkDestination(
                         value,
@@ -98,20 +98,20 @@ extension IllustrationMarkup {
                 else { return }
                 directory = resolved
             }
-            if node.localName == "style" { result += AssetLink.css(node.text, base: directory) }
-            if let style = node.attributes["style"] { result += AssetLink.css(style, base: directory) }
-            for key in ["src", "href", "poster", "data", "cite", "longdesc"]
+            if node.tag == .style { result += AssetLink.css(node.text, base: directory) }
+            if let style = node.attributes[.style] { result += AssetLink.css(style, base: directory) }
+            for key in MarkupAttribute.linkKeys
                 + node.attributes.keys.filter({ $0.hasSuffix(":href") }).sorted()
             {
                 guard let href = node.attributes[key] else { continue }
                 let image =
-                    ["img", "image"].contains(node.localName) || key == "poster"
-                    || (node.localName == "link" && node.attributes["rel"]?.lowercased().contains("stylesheet") == true)
+                    [.img, .image].contains(node.tag) || key == MarkupAttribute.poster.rawValue
+                    || (node.tag == .link && node.attributes[.rel]?.lowercased().contains("stylesheet") == true)
                 result.append(.init(href: href, base: directory, attribute: key, illustration: image))
             }
-            if let candidates = node.attributes["srcset"] {
+            if let candidates = node.attributes[.srcset] {
                 _ = AssetLink.rewriteCandidates(candidates) {
-                    result.append(.init(href: $0, base: directory, attribute: "srcset", illustration: true))
+                    result.append(.init(href: $0, base: directory, attribute: MarkupAttribute.srcset.rawValue, illustration: true))
                     return nil
                 }
             }

@@ -1,7 +1,7 @@
 import EBOOKCore
 
 extension FB2ContentWriter {
-    mutating func formatted(_ text: TextBlock, as tag: String) throws -> String {
+    mutating func formatted(_ text: TextBlock, as tag: MarkupTag) throws -> String {
         try paragraph(text.content, attributes: text.attributes, tag: tag)
     }
 
@@ -10,15 +10,15 @@ extension FB2ContentWriter {
         content += try poem.epigraphs.map { try epigraph($0) }.joined()
         content += try poem.parts.map { part in
             switch part {
-            case let .subtitle(text): try formatted(text, as: "subtitle")
+            case let .subtitle(text): try formatted(text, as: .subtitle)
             case let .stanza(stanza): try self.stanza(stanza)
             }
         }.joined()
         content += try authors(poem.authors)
         if let date = poem.date {
-            let attributes = ["value": date.value, "xml:lang": date.language].compactMapValues { $0 }
+            let attributes = ["value": date.value, MarkupAttribute.xmlLang.rawValue: date.language].compactMapValues { $0 }
             content += try RichTextXML.element(
-                "date",
+                .date,
                 attributes: attributes,
                 content: PublicationXML.escape(date.text)
             )
@@ -30,9 +30,9 @@ extension FB2ContentWriter {
         let content =
             try citation.blocks.map { block in
                 switch block {
-                case let .paragraph(text): try formatted(text, as: "p")
+                case let .paragraph(text): try formatted(text, as: .p)
                 case let .poem(poem): try self.poem(poem)
-                case let .subtitle(text): try formatted(text, as: "subtitle")
+                case let .subtitle(text): try formatted(text, as: .subtitle)
                 case let .table(table): try self.table(table)
                 case .emptyLine: "<empty-line/>"
                 }
@@ -44,41 +44,41 @@ extension FB2ContentWriter {
         let content = try table.rows.map { row in
             let cells = try row.cells.map { cell in
                 var attributes = cell.text.attributes
-                attributes["colspan"] = cell.columnSpan?.rawValue
-                attributes["rowspan"] = cell.rowSpan?.rawValue
-                attributes["align"] = cell.alignment?.rawValue
-                attributes["valign"] = cell.verticalAlignment?.rawValue
-                return try paragraph(cell.text.content, attributes: attributes, tag: cell.kind == .header ? "th" : "td")
+                attributes[.colSpan] = cell.columnSpan?.rawValue
+                attributes[.rowSpan] = cell.rowSpan?.rawValue
+                attributes[.align] = cell.alignment?.rawValue
+                attributes[.valign] = cell.verticalAlignment?.rawValue
+                return try paragraph(cell.text.content, attributes: attributes, tag: cell.kind == .header ? .th : .td)
             }.joined()
             let attributes = row.alignment.map { ["align": $0.rawValue] } ?? [:]
-            return try RichTextXML.element("tr", attributes: attributes, content: cells)
+            return try RichTextXML.element(.tr, attributes: attributes, content: cells)
         }.joined()
         try registerIdentifier(table.id)
-        let attributes = ["style": table.style, "id": table.id].compactMapValues { $0 }
-        return try RichTextXML.element("table", attributes: attributes, content: content)
+        let attributes = ["style": table.style, MarkupAttribute.id.rawValue: table.id].compactMapValues { $0 }
+        return try RichTextXML.element(.table, attributes: attributes, content: content)
     }
 
     mutating func imageReference(_ image: FB2.ImageReference) throws -> String {
         try registerIdentifier(image.id)
         let attributes = [
-            "xlink:href": image.href, "xlink:type": image.linkType, "id": image.id,
-            "alt": image.alternativeText, "title": image.title,
+            MarkupAttribute.xlinkHref.rawValue: image.href, MarkupAttribute.xlinkType.rawValue: image.linkType, MarkupAttribute.id.rawValue: image.id,
+            MarkupAttribute.alt.rawValue: image.alternativeText, "title": image.title,
         ].compactMapValues { $0 }
-        try RichTextXML.requireAttribute("xlink:href", in: attributes, tag: "image")
-        return try RichTextXML.element("image", attributes: attributes, content: nil)
+        try RichTextXML.requireAttribute(.xlinkHref, in: attributes, tag: "image")
+        return try RichTextXML.element(.image, attributes: attributes, content: nil)
     }
 
     private mutating func stanza(_ stanza: FB2.Poem.Stanza) throws -> String {
         var content = try stanza.title.map { try title($0) } ?? ""
-        content += try stanza.subtitle.map { try formatted($0, as: "subtitle") } ?? ""
-        content += try stanza.verses.map { try formatted($0, as: "v") }.joined()
+        content += try stanza.subtitle.map { try formatted($0, as: .subtitle) } ?? ""
+        content += try stanza.verses.map { try formatted($0, as: .v) }.joined()
         return try element("stanza", language: stanza.language, content: content)
     }
 
     mutating func title(_ title: FB2.BlockTitle) throws -> String {
         let content = try title.lines.map { line in
             switch line {
-            case let .paragraph(text): try formatted(text, as: "p")
+            case let .paragraph(text): try formatted(text, as: .p)
             case .emptyLine: "<empty-line/>"
             }
         }.joined()
@@ -89,7 +89,7 @@ extension FB2ContentWriter {
         let content =
             try epigraph.blocks.map { block in
                 switch block {
-                case let .paragraph(text): try formatted(text, as: "p")
+                case let .paragraph(text): try formatted(text, as: .p)
                 case let .poem(poem): try self.poem(poem)
                 case let .citation(citation): try self.citation(citation)
                 case .emptyLine: "<empty-line/>"
@@ -99,7 +99,7 @@ extension FB2ContentWriter {
     }
 
     private mutating func authors(_ authors: [TextBlock]) throws -> String {
-        try authors.map { try formatted($0, as: "text-author") }.joined()
+        try authors.map { try formatted($0, as: .textAuthor) }.joined()
     }
 
     private mutating func element(
@@ -109,7 +109,7 @@ extension FB2ContentWriter {
         content: String
     ) throws -> String {
         try registerIdentifier(id)
-        let attributes = ["id": id, "xml:lang": language].compactMapValues { $0 }
+        let attributes = [MarkupAttribute.id.rawValue: id, MarkupAttribute.xmlLang.rawValue: language].compactMapValues { $0 }
         return try RichTextXML.element(tag, attributes: attributes, content: content)
     }
 }

@@ -400,7 +400,7 @@ extension EPUB {
             .init(
                 .image,
                 attributes: [
-                    "src": EPUBArchive.href(for: cover.path), "alt": cover.alternativeText ?? title,
+                    MarkupAttribute.src.rawValue: EPUBArchive.href(for: cover.path), MarkupAttribute.alt.rawValue: cover.alternativeText ?? title,
                 ]
             )
         )

@@ -118,38 +118,5 @@ extension EBOOK {
 
 extension EBOOK.Document {
     /// Extracts body text with block boundaries and image descriptions, ignoring scripts and styles.
-    public func plainText() -> String {
-        var lines: [String] = []
-        var line = ""
-        func flush() {
-            let text = line.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-            if !text.isEmpty { lines.append(text) }
-            line = ""
-        }
-        func visit(_ node: EBOOK.Node) {
-            guard let element = node.element else {
-                line += node.text
-                return
-            }
-            if element.attributes["hidden"] != nil || element.attributes["aria-hidden"] == "true" { return }
-            switch element.localName.lowercased() {
-            case "head", "script", "style", "template": return
-            case "img": line += element.attributes["alt"] ?? ""
-            case "br", "hr", "empty-line": flush()
-            case "p", "v", "subtitle", "text-author", "div", "section", "article", "aside", "header", "footer", "li",
-                "blockquote", "pre",
-                "h1", "h2", "h3", "h4", "h5", "h6", "tr", "figcaption", "dt", "dd", "title", "desc":
-                flush()
-                element.children.forEach(visit)
-                flush()
-            case "td", "th":
-                element.children.forEach(visit)
-                line += " "
-            default: element.children.forEach(visit)
-            }
-        }
-        visit(.element(root[child: "body"] ?? root))
-        flush()
-        return lines.joined(separator: "\n")
-    }
+    public func plainText() -> String { DocumentText(root).value }
 }

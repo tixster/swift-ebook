@@ -96,17 +96,18 @@ struct EPUBArchive {
         to archive: Archive,
         replacing replacements: [String: Data],
         removing removedPaths: Set<String> = [],
-        storing paths: Set<String>
+        storing paths: Set<String>,
+        compression: CompressionMethod = .deflate
     ) throws {
         try Self.add(Self.mimetype, path: Path.mimetype, compression: .none, to: archive)
         for entry in entries where entry.type == .file {
             let path = entry.path(using: .utf8)
             guard path != Path.mimetype, !removedPaths.contains(path) else { continue }
             let data = try replacements[path] ?? read(path)
-            try Self.add(data, path: path, compression: paths.contains(path) ? .none : .deflate, to: archive)
+            try Self.add(data, path: path, compression: paths.contains(path) ? .none : compression, to: archive)
         }
         for path in replacements.keys.sorted() where !contains(path) && !removedPaths.contains(path) {
-            if let data = replacements[path] { try Self.add(data, path: path, to: archive) }
+            if let data = replacements[path] { try Self.add(data, path: path, compression: compression, to: archive) }
         }
     }
 

@@ -120,7 +120,7 @@ package struct PublicationXML {
         package var elements: [Element] { children.compactMap(\.element) }
 
         package func matchesID(_ id: String) -> Bool {
-            [attributes["id"], attributes["xml:id"]].contains { value in
+            [attributes[.id], attributes[.xmlID]].contains { value in
                 value?.utf8.elementsEqual(id.utf8) == true
             }
         }

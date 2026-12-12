@@ -26,7 +26,7 @@ struct EPUBMediaOverlayReader {
         let root = try archive.xml(path).root
         let namespace = root.namespace ?? ""
         guard root.localName == "smil", [Self.smilNamespace, XMLNamespace.smilHTTPS].contains(namespace),
-            root.attributes["version"] == "3.0", let body = root.first("body", in: namespace)
+            root.attributes[.version] == "3.0", let body = root.first(.body, in: namespace)
         else {
             return (nil, [.init(code: .invalidMediaOverlayDocument, context: path)])
         }
@@ -36,13 +36,13 @@ struct EPUBMediaOverlayReader {
         if rootChildren != ["body"] && rootChildren != ["head", "body"] {
             context.report(.invalidMediaOverlayDocument, at: "smil")
         }
-        if let head = root.first("head", in: namespace),
+        if let head = root.first(.head, in: namespace),
             !head.elements.isEmpty && (head.elements.count != 1 || head.first("metadata", in: namespace) == nil)
         {
             context.report(.invalidMediaOverlayDocument, at: "smil/head")
         }
-        context.registerID(root.attributes["id"], at: "smil")
-        context.registerID(body.attributes["id"], at: "body")
+        context.registerID(root.attributes[.id], at: "smil")
+        context.registerID(body.attributes[.id], at: "body")
         let target = body.attribute("textref", in: Self.epubNamespace).flatMap {
             textTarget($0, at: "body/@epub:textref", context: &context)
         }
@@ -53,11 +53,11 @@ struct EPUBMediaOverlayReader {
                 id: resource.id,
                 path: path,
                 nodes: nodes,
-                rootID: root.attributes["id"],
-                bodyID: body.attributes["id"],
+                rootID: root.attributes[.id],
+                bodyID: body.attributes[.id],
                 bodyText: target,
                 bodyTypes: Self.types(of: body),
-                vocabularyPrefixes: root.attribute("prefix", in: Self.epubNamespace)
+                vocabularyPrefixes: root.attribute(.prefix, in: Self.epubNamespace)
             ), context.diagnostics
         )
     }
@@ -74,7 +74,7 @@ struct EPUBMediaOverlayReader {
                 context.report(.invalidMediaOverlayDocument, at: location)
                 continue
             }
-            context.registerID(child.attributes["id"], at: location)
+            context.registerID(child.attributes[.id], at: location)
             switch child.localName {
             case "seq":
                 let target = textTarget(
@@ -90,7 +90,7 @@ struct EPUBMediaOverlayReader {
                             .init(
                                 text: target,
                                 nodes: children,
-                                id: child.attributes["id"],
+                                id: child.attributes[.id],
                                 types: Self.types(of: child)
                             )
                         )
@@ -113,7 +113,7 @@ struct EPUBMediaOverlayReader {
         context: inout DocumentContext
     ) -> Overlay.Segment? {
         let textElements = element.all("text", in: context.namespace)
-        let audioElements = element.all("audio", in: context.namespace)
+        let audioElements = element.all(.audio, in: context.namespace)
         guard let text = textElements.first, textElements.count == 1, audioElements.count <= 1,
             element.elements.count == textElements.count + audioElements.count,
             text.elements.isEmpty, audioElements.first?.elements.isEmpty != false
@@ -121,15 +121,15 @@ struct EPUBMediaOverlayReader {
             context.report(.invalidMediaOverlayDocument, at: path)
             return nil
         }
-        context.registerID(text.attributes["id"], at: path + "/text")
-        let target = textTarget(text.attributes["src"], at: path + "/text/@src", context: &context)
+        context.registerID(text.attributes[.id], at: path + "/text")
+        let target = textTarget(text.attributes[.src], at: path + "/text/@src", context: &context)
         let audio = audioElements.first.flatMap { audioClip($0, at: path + "/audio", context: &context) }
         guard let target, audioElements.isEmpty || audio != nil else { return nil }
         return .init(
             text: target,
             audio: audio,
-            id: element.attributes["id"],
-            textID: text.attributes["id"],
+            id: element.attributes[.id],
+            textID: text.attributes[.id],
             types: Self.types(of: element)
         )
     }
@@ -164,8 +164,8 @@ struct EPUBMediaOverlayReader {
     }
 
     private func audioClip(_ element: Element, at path: String, context: inout DocumentContext) -> Overlay.AudioClip? {
-        context.registerID(element.attributes["id"], at: path)
-        guard let href = element.attributes["src"], !href.isEmpty, !href.hasPrefix("#") else {
+        context.registerID(element.attributes[.id], at: path)
+        guard let href = element.attributes[.src], !href.isEmpty, !href.hasPrefix("#") else {
             context.report(.invalidMediaOverlayReference, at: path + "/@src")
             return nil
         }
@@ -180,8 +180,8 @@ struct EPUBMediaOverlayReader {
             return nil
         }
 
-        let start = element.attributes["clipBegin"]
-        let end = element.attributes["clipEnd"]
+        let start = element.attributes[.clipBegin]
+        let end = element.attributes[.clipEnd]
         let beginSeconds = start.flatMap(EPUBSMILClock.parse)
         let endSeconds = end.flatMap(EPUBSMILClock.parse)
         guard start == nil || beginSeconds != nil else {
@@ -196,19 +196,19 @@ struct EPUBMediaOverlayReader {
             resourceID: resource.id,
             clipBegin: beginSeconds,
             clipEnd: endSeconds,
-            id: element.attributes["id"]
+            id: element.attributes[.id]
         )
     }
 
     private mutating func anchorIDs(in path: String, mediaType: String) -> Set<[UInt8]>? {
         if let cached = anchors[path] { return cached }
         guard let root = try? archive.xml(path).root else { return nil }
-        let isXHTML = mediaType == MediaType.xhtml && root.matches("html", in: XHTMLTextMarkup.namespace)
-        let isSVG = mediaType == MediaType.svg && root.matches("svg", in: XMLNamespace.svg)
+        let isXHTML = mediaType == MediaType.xhtml && root.matches(.html, in: XHTMLTextMarkup.namespace)
+        let isSVG = mediaType == MediaType.svg && root.matches(.svg, in: XMLNamespace.svg)
         guard isXHTML || isSVG else { return nil }
         var ids: Set<[UInt8]> = []
         func visit(_ element: Element) {
-            for attribute in ["id", "xml:id"] {
+            for attribute in MarkupAttribute.identifiers {
                 if let id = element.attributes[attribute] { ids.insert(Array(id.utf8)) }
             }
             for child in element.elements { visit(child) }
@@ -219,7 +219,7 @@ struct EPUBMediaOverlayReader {
     }
 
     private static func types(of element: Element) -> [String] {
-        element.attribute("type", in: epubNamespace)?.split(whereSeparator: \.isWhitespace).map(String.init) ?? []
+        element.attribute(.type, in: epubNamespace)?.split(whereSeparator: \.isWhitespace).map(String.init) ?? []
     }
 
     private struct DocumentContext {

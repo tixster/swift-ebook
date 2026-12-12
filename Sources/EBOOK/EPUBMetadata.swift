@@ -17,11 +17,11 @@ enum EPUBMetadata {
             return values.map { .dublinCore(dc, $0) }
         }
         // Keep refinements whose targets are present in the new package.
-        let ids = Set(assets.map(\.id) + metadata.additional.compactMap { $0.attributes["id"] })
+        let ids = Set(assets.map(\.id) + metadata.additional.compactMap { $0.attributes[.id] })
         entries += metadata.additional.compactMap { entry -> EPUB.MetadataEntry? in
             var attributes = entry.attributes
-            if let refined = attributes["refines"].flatMap(EBOOK.fragmentID), !ids.contains(refined) { return nil }
-            if version == .epub2 { attributes["refines"] = nil }
+            if let refined = attributes[.refines].flatMap(EBOOK.fragmentID), !ids.contains(refined) { return nil }
+            if version == .epub2 { attributes[.refines] = nil }
             switch entry.kind {
             case .custom,
                 .property where version == .epub2:
@@ -62,7 +62,7 @@ enum EPUBMetadata {
     }
 
     static func collections(for metadata: PublicationMetadata, reservedIDs: Set<String>) -> [EPUB.Collection] {
-        var used = reservedIDs.union(metadata.additional.compactMap { $0.attributes["id"] })
+        var used = reservedIDs.union(metadata.additional.compactMap { $0.attributes[.id] })
         func flatten(_ series: PublicationMetadata.Series, parentID: String?) -> [EPUB.Collection] {
             let id = EBOOK.allocateID("ebook-series", used: &used)
             return [.init(name: series.name, position: series.position, id: id, parentID: parentID)]

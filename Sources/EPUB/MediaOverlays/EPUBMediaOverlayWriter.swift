@@ -96,8 +96,8 @@ enum EPUBMediaOverlayWriter {
                 "version": "3.0", "xmlns": EPUBMediaOverlayReader.smilNamespace,
                 "xmlns:epub": EPUBMediaOverlayReader.epubNamespace,
             ]
-            attributes["id"] = overlay.rootID
-            attributes["epub:prefix"] = overlay.vocabularyPrefixes
+            attributes[.id] = overlay.rootID
+            attributes[.epubPrefix] = overlay.vocabularyPrefixes
             return try RichTextXML.element("smil", attributes: attributes, content: body)
         }
 
@@ -109,7 +109,7 @@ enum EPUBMediaOverlayWriter {
             text: Overlay.TextTarget?
         ) throws -> String {
             var attributes = Self.attributes(id: id, types: types)
-            if let text { attributes["epub:textref"] = try textReference(text) }
+            if let text { attributes[.epubTextref] = try textReference(text) }
             let children = try nodes.map { node in
                 switch node {
                 case let .sequence(sequence):
@@ -128,8 +128,8 @@ enum EPUBMediaOverlayWriter {
         }
 
         private mutating func segment(_ segment: Overlay.Segment) throws -> String {
-            var attributes = ["src": try textReference(segment.text)]
-            attributes["id"] = segment.textID
+            var attributes = [MarkupAttribute.src.rawValue: try textReference(segment.text)]
+            attributes[.id] = segment.textID
             let text = try RichTextXML.element("text", attributes: attributes, content: nil)
             let audio = try segment.audio.map { try audioMarkup($0) } ?? ""
             return try RichTextXML.element(
@@ -173,16 +173,16 @@ enum EPUBMediaOverlayWriter {
                 hasRemoteAudio = true
             }
             if let current = duration, let end = clip.clipEnd { duration = current + (end - start) }
-            var attributes = ["src": href]
-            attributes["id"] = clip.id
-            attributes["clipBegin"] = clip.clipBegin.map(EPUBSMILClock.format)
-            attributes["clipEnd"] = clip.clipEnd.map(EPUBSMILClock.format)
-            return try RichTextXML.element("audio", attributes: attributes, content: nil)
+            var attributes = [MarkupAttribute.src.rawValue: href]
+            attributes[.id] = clip.id
+            attributes[.clipBegin] = clip.clipBegin.map(EPUBSMILClock.format)
+            attributes[.clipEnd] = clip.clipEnd.map(EPUBSMILClock.format)
+            return try RichTextXML.element(.audio, attributes: attributes, content: nil)
         }
 
         private static func attributes(id: String?, types: [String]) -> [String: String] {
-            var attributes = id.map { ["id": $0] } ?? [:]
-            if !types.isEmpty { attributes["epub:type"] = types.joined(separator: " ") }
+            var attributes = id.map { [MarkupAttribute.id.rawValue: $0] } ?? [:]
+            if !types.isEmpty { attributes[.epubType] = types.joined(separator: " ") }
             return attributes
         }
     }

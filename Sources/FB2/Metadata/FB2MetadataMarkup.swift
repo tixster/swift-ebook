@@ -26,7 +26,7 @@ enum FB2MetadataMarkup {
             documentInfo: first("document-info", in: element).map(documentInfo),
             publishInfo: publication,
             customInfo: all("custom-info", in: element).compactMap { info in
-                info.attributes["info-type"].map { .init(type: $0, text: localized(info)) }
+                info.attributes[.infoType].map { .init(type: $0, text: localized(info)) }
             },
             outputs: all("output", in: element).compactMap(output)
         )
@@ -35,7 +35,7 @@ enum FB2MetadataMarkup {
     static func author(_ element: Element) -> Author {
         var nameLanguages: [Author.NamePart: String] = [:]
         for part in [Author.NamePart.firstName, .middleName, .lastName, .nickname] {
-            nameLanguages[part] = first(part.rawValue, in: element)?.attributes["xml:lang"]
+            nameLanguages[part] = first(part.rawValue, in: element)?.attributes[.xmlLang]
         }
         return Author(
             components: (
@@ -50,11 +50,11 @@ enum FB2MetadataMarkup {
     }
 
     static func series(_ element: Element) -> Series? {
-        guard let name = element.attributes["name"] else { return nil }
+        guard let name = element.attributes[.name] else { return nil }
         return Series(
             name: name,
-            number: element.attributes["number"],
-            language: element.attributes["xml:lang"],
+            number: element.attributes[.number],
+            language: element.attributes[.xmlLang],
             children: all("sequence", in: element).compactMap(series)
         )
     }
@@ -99,7 +99,7 @@ enum FB2MetadataMarkup {
         else { return nil }
         let rules: [Output.Rule] = element.fb2Children.compactMap { child in
             if child.localName == "part" { return part(child).map(Output.Rule.part) }
-            guard child.localName == "output-document-class", let name = child.attributes["name"] else { return nil }
+            guard child.localName == "output-document-class", let name = child.attributes[.name] else { return nil }
             return .documentClass(
                 .init(
                     name: name,
@@ -119,26 +119,26 @@ enum FB2MetadataMarkup {
     }
 
     private static func part(_ element: Element) -> Output.Part? {
-        guard let href = element.attribute("href", in: FB2TextMarkup.xlink),
+        guard let href = element.attribute(.href, in: FB2TextMarkup.xlink),
             let include = element.attributes["include"].flatMap(Output.Instruction.init(rawValue:))
         else { return nil }
-        return .init(href: href, include: include, linkType: element.attribute("type", in: FB2TextMarkup.xlink))
+        return .init(href: href, include: include, linkType: element.attribute(.type, in: FB2TextMarkup.xlink))
     }
 
     static func annotation(_ element: Element) -> FB2.Annotation {
         .init(
             blocks: FB2BlockMarkup.sectionBlocks(in: element).compactMap(FB2BlockMarkup.sectionBlock),
-            id: element.attributes["id"],
-            language: element.attributes["xml:lang"]
+            id: element.attributes[.id],
+            language: element.attributes[.xmlLang]
         )
     }
 
     private static func date(_ element: Element) -> FB2.DateValue {
-        .init(element.text, value: element.attributes["value"], language: element.attributes["xml:lang"])
+        .init(element.text, value: element.attributes[.value], language: element.attributes[.xmlLang])
     }
 
     private static func localized(_ element: Element) -> LocalizedText {
-        .init(element.text, language: element.attributes["xml:lang"])
+        .init(element.text, language: element.attributes[.xmlLang])
     }
     private static func first(_ name: String, in element: Element) -> Element? { element.first(name, in: namespace) }
     private static func all(_ name: String, in element: Element) -> [Element] { element.all(name, in: namespace) }
@@ -194,7 +194,7 @@ enum FB2MetadataMarkup {
         for info in value.customInfo {
             xml += try RichTextXML.element(
                 "custom-info",
-                attributes: ["info-type": info.type, "xml:lang": info.text.language]
+                attributes: ["info-type": info.type, MarkupAttribute.xmlLang.rawValue: info.text.language]
                     .compactMapValues { $0 },
                 content: PublicationXML.escape(info.text.value)
             )
@@ -273,13 +273,13 @@ enum FB2MetadataMarkup {
             if case .imageReference = block { throw FB2.CreationError.invalidMetadata(tag + "/image") }
             return try writer.block(block)
         }.joined()
-        let attributes = ["id": value.id, "xml:lang": value.language].compactMapValues { $0 }
+        let attributes = [MarkupAttribute.id.rawValue: value.id, MarkupAttribute.xmlLang.rawValue: value.language].compactMapValues { $0 }
         return try RichTextXML.element(tag, attributes: attributes, content: content)
     }
 
     private static func writeSeries(_ series: Series) throws -> String {
         let number = try integer(series.number, field: "sequence/@number")
-        let attributes = ["name": series.name, "number": number, "xml:lang": series.language].compactMapValues { $0 }
+        let attributes = ["name": series.name, "number": number, MarkupAttribute.xmlLang.rawValue: series.language].compactMapValues { $0 }
         let children = try series.children.map(writeSeries).joined()
         return try RichTextXML.element("sequence", attributes: attributes, content: children.isEmpty ? nil : children)
     }
@@ -308,7 +308,7 @@ enum FB2MetadataMarkup {
     }
 
     private static func writePart(_ part: Output.Part) throws -> String {
-        let attributes = ["xlink:href": part.href, "include": part.include.rawValue, "xlink:type": part.linkType]
+        let attributes = [MarkupAttribute.xlinkHref.rawValue: part.href, "include": part.include.rawValue, MarkupAttribute.xlinkType.rawValue: part.linkType]
             .compactMapValues { $0 }
         return try RichTextXML.element("part", attributes: attributes, content: nil)
     }
@@ -319,8 +319,8 @@ enum FB2MetadataMarkup {
             throw FB2.CreationError.invalidMetadata("date/@value")
         }
         return try RichTextXML.element(
-            "date",
-            attributes: ["value": date.value, "xml:lang": date.language].compactMapValues { $0 },
+            .date,
+            attributes: ["value": date.value, MarkupAttribute.xmlLang.rawValue: date.language].compactMapValues { $0 },
             content: PublicationXML.escape(date.text)
         )
     }
@@ -329,7 +329,7 @@ enum FB2MetadataMarkup {
         guard let value else { return "" }
         return try RichTextXML.element(
             name,
-            attributes: value.language.map { ["xml:lang": $0] } ?? [:],
+            attributes: value.language.map { [MarkupAttribute.xmlLang.rawValue: $0] } ?? [:],
             content: PublicationXML.escape(value.value)
         )
     }

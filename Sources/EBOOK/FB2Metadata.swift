@@ -14,7 +14,7 @@ enum FB2Metadata {
                 Element(
                     tag,
                     text: $0.value,
-                    attributes: $0.attributes.filter { ["xml:lang", "value"].contains($0.key) }
+                    attributes: $0.attributes.filter { [.xmlLang, .value].contains(MarkupAttribute(rawValue: $0.key)) }
                 )
             }
         }
@@ -35,9 +35,9 @@ enum FB2Metadata {
             : authors.map { person("author", $0) }
         titleFields += [
             Element("book-title", text: title),
-            annotations.isEmpty ? nil : group("annotation", annotations.map { Element("p", text: $0) }),
+            annotations.isEmpty ? nil : group("annotation", annotations.map { Element(.p, text: $0) }),
             keywords.isEmpty ? nil : Element("keywords", text: keywords.joined(separator: ", ")),
-            metadata[.date].first.map { Element("date", text: $0) },
+            metadata[.date].first.map { Element(.date, text: $0) },
             cover.map { group("coverpage", [$0]) },
             Element("lang", text: language),
             extra("source-language", tag: "src-lang"),
@@ -54,7 +54,7 @@ enum FB2Metadata {
         documentFields += [
             extra("production-software", tag: "program-used"),
             extra("document-date", tag: "date")
-                ?? Element("date", text: Date.now.formatted(.iso8601.year().month().day())),
+                ?? Element(.date, text: Date.now.formatted(.iso8601.year().month().day())),
         ]
         documentFields += metadata[.source].map { Element("src-url", text: $0) }
         documentFields += [
@@ -77,7 +77,7 @@ enum FB2Metadata {
 
         let mapped = Set(FB2.publicationEditionFields.map { $0.name } + ["document-author"])
         description += metadata.additional.filter { !mapped.contains($0.name) }.map {
-            custom($0.name, $0.value, language: $0.attributes["xml:lang"])
+            custom($0.name, $0.value, language: $0.attributes[.xmlLang])
         }
         description += metadata.contributors.compactMap { contributor in
             if contributor.roles.contains(.illustrator) {
@@ -103,7 +103,7 @@ enum FB2Metadata {
 
     private static func custom(_ name: String, _ value: String, language: String? = nil) -> Element {
         var attributes = ["info-type": name]
-        attributes["xml:lang"] = language
+        attributes[.xmlLang] = language
         return Element("custom-info", text: value, attributes: attributes)
     }
 
@@ -129,7 +129,7 @@ enum FB2Metadata {
         var attributes = ["name": series.name]
         if let number = series.position {
             let digits = number.first == "+" || number.first == "-" ? number.dropFirst() : number[...]
-            if !digits.isEmpty, digits.utf8.allSatisfy({ (48...57).contains($0) }) { attributes["number"] = number }
+            if !digits.isEmpty, digits.utf8.allSatisfy({ (48...57).contains($0) }) { attributes[.number] = number }
         }
         return Element("sequence", attributes: attributes, children: series.children.map { .element(writeSeries($0)) })
     }

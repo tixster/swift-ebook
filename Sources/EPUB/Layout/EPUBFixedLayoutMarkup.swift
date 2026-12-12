@@ -45,15 +45,15 @@ enum EPUBFixedLayoutMarkup {
 
     private static func viewport(in root: Element) throws -> EPUB.XHTMLViewport {
         let namespace = XHTMLTextMarkup.namespace
-        guard root.matches("html", in: namespace) else { throw Problem.invalidDimensions }
-        let meta = root.first("head", in: namespace)?.all("meta", in: namespace).first { element in
-            element.attributes["name"]?.utf8.split(whereSeparator: isSpace)
+        guard root.matches(.html, in: namespace) else { throw Problem.invalidDimensions }
+        let meta = root.first(.head, in: namespace)?.all(.meta, in: namespace).first { element in
+            element.attributes[.name]?.utf8.split(whereSeparator: isSpace)
                 .map { String(decoding: $0, as: UTF8.self) } == ["viewport"]
         }
         guard let meta else { throw Problem.missingDimensions }
-        guard let content = meta.attributes["content"] else { throw Problem.missingDimensions }
+        guard let content = meta.attributes[.content] else { throw Problem.missingDimensions }
         let fields = try viewportFields(in: content)
-        guard let width = fields["width"], let height = fields["height"] else {
+        guard let width = fields[.width], let height = fields[.height] else {
             throw Problem.missingDimensions
         }
         return EPUB.XHTMLViewport(
@@ -113,8 +113,8 @@ enum EPUBFixedLayoutMarkup {
     }()
 
     private static func viewBox(in root: Element) throws -> EPUB.SVGViewBox {
-        guard root.matches("svg", in: XMLNamespace.svg) else { throw Problem.invalidDimensions }
-        guard let value = root.attributes["viewBox"] else { throw Problem.missingDimensions }
+        guard root.matches(.svg, in: XMLNamespace.svg) else { throw Problem.invalidDimensions }
+        guard let value = root.attributes[.viewBox] else { throw Problem.missingDimensions }
         guard let match = viewBoxPattern?.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) else {
             throw Problem.invalidDimensions
         }

@@ -24,7 +24,7 @@ public struct EPUB: Sendable {
     public let diagnostics: [Diagnostic]
     public let packageCollections: [PackageCollection]
 
-    public var titles: [String] { access.withLock { _ in dublinCore?.all("title", in: Self.dc).map(\.text) ?? [] } }
+    public var titles: [String] { access.withLock { _ in dublinCore?.all(.title, in: Self.dc).map(\.text) ?? [] } }
     public var title: String? { titles.first }
     public var authors: [String] { access.withLock { _ in unlockedAuthors } }
 
@@ -43,7 +43,7 @@ public struct EPUB: Sendable {
     public var series: [Collection] { collections.filter { $0.kind == .series } }
     public var collections: [Collection] {
         access.withLock { _ in
-            EPUBMetadataMarkup.collections(in: metadataElement, prefixes: package.root.attributes["prefix"])
+            EPUBMetadataMarkup.collections(in: metadataElement, prefixes: package.root.attributes[.prefix])
         }
     }
     public var languages: [String] {
@@ -72,8 +72,8 @@ public struct EPUB: Sendable {
             switch version {
             case .epub2:
                 let properties = metadataElement?.first("x-metadata", in: Self.opf) ?? metadataElement
-                let cover = properties?.all("meta", in: Self.opf).first { $0.attributes["name"] == "cover" }
-                guard let id = cover?.attributes["content"], let image = resourcesByID[id],
+                let cover = properties?.all(.meta, in: Self.opf).first { $0.attributes[.name] == "cover" }
+                guard let id = cover?.attributes[.content], let image = resourcesByID[id],
                     image.mediaType.hasPrefix(MediaType.imagePrefix)
                 else { return nil }
                 return image
@@ -94,6 +94,7 @@ public struct EPUB: Sendable {
     ///   - linkValidation: When to validate internal publication links.
     ///   - fixedLayoutValidation: When to validate dimensions for fixed-layout resources.
     ///   - mediaOverlayValidation: When to validate media overlays.
+    ///   - limits: Limits on the number of archive entries and their uncompressed sizes.
     public init(
         contentsOf url: URL,
         packagePath: String? = nil,
@@ -123,6 +124,7 @@ public struct EPUB: Sendable {
     ///   - linkValidation: When to validate internal publication links.
     ///   - fixedLayoutValidation: When to validate dimensions for fixed-layout resources.
     ///   - mediaOverlayValidation: When to validate media overlays.
+    ///   - limits: Limits on the number of archive entries and their uncompressed sizes.
     public init(
         data: Data,
         packagePath: String? = nil,
@@ -351,7 +353,7 @@ public struct EPUB: Sendable {
         try access.withLock { _ in
             guard !archive.contains(EPUBArchive.Path.signatures) else { throw Failure.signedPublication }
             guard title.contains(where: { !$0.isWhitespace }),
-                let titleElement = dublinCore?.first("title", in: Self.dc)
+                let titleElement = dublinCore?.first(.title, in: Self.dc)
             else {
                 throw Failure.invalidReplacementTitle
             }
@@ -393,15 +395,15 @@ public struct EPUB: Sendable {
             let rootfiles = container.first("rootfiles", in: Self.ocf)
         else { throw Failure.invalidContainer }
         let paths = rootfiles.all("rootfile", in: Self.ocf).compactMap { rootfile -> String? in
-            guard rootfile.attributes["media-type"] == MediaType.opf else { return nil }
-            return rootfile.attributes["full-path"]
+            guard rootfile.attributes[.mediaType] == MediaType.opf else { return nil }
+            return rootfile.attributes[.fullPath]
         }
         guard let selectedPath = packagePath ?? paths.first else { throw Failure.invalidContainer }
         guard paths.contains(selectedPath) else { throw Failure.packageNotInContainer(selectedPath) }
 
         let package = try source.xml(selectedPath)
         guard package.root.matches("package", in: Self.opf) else { throw Failure.invalidPackage(selectedPath) }
-        let declaredVersion = package.root.attributes["version"]
+        let declaredVersion = package.root.attributes[.version]
         guard let version = declaredVersion.flatMap(Version.init(rawValue:)) else {
             throw Failure.unsupportedVersion(declaredVersion)
         }
@@ -417,14 +419,14 @@ public struct EPUB: Sendable {
         diagnostics += collectionIssues
         let spine = package.root.first("spine", in: Self.opf)
         let renditionMarkup =
-            version == .epub3 ? EPUBRenditionMarkup(prefixAttribute: package.root.attributes["prefix"]) : nil
+            version == .epub3 ? EPUBRenditionMarkup(prefixAttribute: package.root.attributes[.prefix]) : nil
         let rendition =
             renditionMarkup?.readMetadata(
-                package.root.first("metadata", in: Self.opf)?.all("meta", in: Self.opf) ?? [],
+                package.root.first("metadata", in: Self.opf)?.all(.meta, in: Self.opf) ?? [],
                 diagnostics: &diagnostics
             ) ?? Rendition()
         let direction = renditionMarkup?.readDirection(
-            spine?.attributes["page-progression-direction"],
+            spine?.attributes[.pageProgressionDirection],
             diagnostics: &diagnostics
         )
         let readingOrder = EPUBPackageReader.readSpine(
@@ -444,8 +446,8 @@ public struct EPUB: Sendable {
         let overlayMetadata =
             version == .epub3
             ? EPUBMediaOverlayPackage.read(
-                elements: package.root.first("metadata", in: Self.opf)?.all("meta", in: Self.opf) ?? [],
-                prefixAttribute: package.root.attributes["prefix"],
+                elements: package.root.first("metadata", in: Self.opf)?.all(.meta, in: Self.opf) ?? [],
+                prefixAttribute: package.root.attributes[.prefix],
                 resources: manifest.ordered,
                 byID: manifest.byID,
                 diagnostics: &diagnostics
@@ -509,7 +511,7 @@ public struct EPUB: Sendable {
         try access.withLock { _ in try unlockedValidatePageList(checkAnchors: checkAnchors) }
     }
 
-    func writeArchive(to output: Archive) throws {
+    func writeArchive(to output: Archive, compression: PublicationCompression) throws {
         try access.withLock { _ in
             guard diagnostics.isEmpty else { throw Failure.invalidBook(diagnostics) }
             let layoutIssues = unlockedFixedLayoutDiagnostics()
@@ -524,7 +526,8 @@ public struct EPUB: Sendable {
             try archive.copy(
                 to: output,
                 replacing: storage.edited ? [packagePath: package.serialized()] : [:],
-                storing: encrypted
+                storing: encrypted,
+                compression: compression == .stored ? .none : .deflate
             )
         }
     }
@@ -568,7 +571,7 @@ public struct EPUB: Sendable {
         for path in packagePaths where path != packagePath {
             let root = try archive.xml(path).root
             for item in root.first("manifest", in: Self.opf)?.all("item", in: Self.opf) ?? [] {
-                if let href = item.attributes["href"],
+                if let href = item.attributes[.href],
                     case let .archive(file) = EPUBPackageReader.location(of: href, relativeTo: path)
                 {
                     paths.insert(file)
@@ -637,7 +640,7 @@ extension EPUB {
 
     private var unlockedPackageMetadata: PackageMetadata {
         PackageMetadata(
-            prefixes: package.root.attributes["prefix"],
+            prefixes: package.root.attributes[.prefix],
             attributes: metadataElement?.attributes ?? [:],
             entries: metadataElement?.elements.map(EPUBMetadataMarkup.snapshot) ?? []
         )
@@ -650,15 +653,15 @@ extension EPUB {
     }
 
     private var unlockedIdentifier: String? {
-        guard let id = package.root.attributes["unique-identifier"] else { return nil }
-        return dublinCore?.all("identifier", in: Self.dc).first { $0.attributes["id"] == id }?.text
+        guard let id = package.root.attributes[.uniqueIdentifier] else { return nil }
+        return dublinCore?.all("identifier", in: Self.dc).first { $0.attributes[.id] == id }?.text
     }
 
     private var unlockedGuide: [GuideReference] {
         let references = package.root.first("guide", in: Self.opf)?.all("reference", in: Self.opf) ?? []
         return references.compactMap { reference in
-            guard let type = reference.attributes["type"], let href = reference.attributes["href"] else { return nil }
-            return GuideReference(type: type, title: reference.attributes["title"], href: href)
+            guard let type = reference.attributes[.type], let href = reference.attributes[.href] else { return nil }
+            return GuideReference(type: type, title: reference.attributes[.title], href: href)
         }
     }
 
@@ -920,11 +923,11 @@ extension EPUB {
         else {
             return [Diagnostic(code: .missingMetadata, context: "metadata")]
         }
-        let id = package.attributes["unique-identifier"]
+        let id = package.attributes[.uniqueIdentifier]
         var missing: [String] = []
-        if dublinCore.first("title", in: dc) == nil { missing.append("dc:title") }
+        if dublinCore.first(.title, in: dc) == nil { missing.append("dc:title") }
         if dublinCore.first("language", in: dc) == nil { missing.append("dc:language") }
-        if id == nil || !dublinCore.all("identifier", in: dc).contains(where: { $0.attributes["id"] == id }) {
+        if id == nil || !dublinCore.all("identifier", in: dc).contains(where: { $0.attributes[.id] == id }) {
             missing.append("unique-identifier")
         }
         if version == .epub3 && modifiedElement(in: metadata) == nil {
@@ -942,8 +945,8 @@ extension EPUB {
     }
 
     private static func modifiedElement(in metadata: PublicationXML.Element) -> PublicationXML.Element? {
-        let elements = metadata.all("meta", in: opf).filter {
-            $0.attributes["property"] == EPUBMetadataMarkup.modifiedProperty && $0.attributes["refines"] == nil
+        let elements = metadata.all(.meta, in: opf).filter {
+            $0.attributes[.property] == EPUBMetadataMarkup.modifiedProperty && $0.attributes[.refines] == nil
         }
         return elements.count == 1 ? elements.first : nil
     }

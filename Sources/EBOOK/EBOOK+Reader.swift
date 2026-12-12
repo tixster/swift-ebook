@@ -70,7 +70,7 @@ extension EBOOK {
                     guard case let .archive(path) = item.location else { throw Failure.invalidDocument(item.id) }
                     let data = try cache.read(item.id) { try book.resourceData(id: item.id) }
                     let root = try Element.parse(data)
-                    let title = root[child: "head"]?[child: "title"]?.text ?? root[child: "title"]?.text ?? item.id
+                    let title = root[child: .head]?[child: .title]?.text ?? root[child: .title]?.text ?? item.id
                     return Document(
                         id: item.id,
                         title: title,

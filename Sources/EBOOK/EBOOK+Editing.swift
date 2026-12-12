@@ -116,15 +116,15 @@ extension EBOOK {
         try checkAvailability(id: id, path: path)
 
         var copy = try editingChapter(id: chapterID) { chapter in
-            guard chapter.mediaType == .xhtml, chapter.root.localName == "html",
-                let body = chapter.root[child: "body"]
+            guard chapter.mediaType == .xhtml, chapter.root.tag == .html,
+                let body = chapter.root[child: .body]
             else { throw Failure.invalidDocument(chapterID) }
             let image = Node.element(
                 Element(
-                    "img",
+                    .img,
                     attributes: [
                         "xmlns": XMLNamespace.xhtml,
-                        "src": PublicationURL.href(for: path, relativeTo: chapter.path), "alt": alternativeText,
+                        MarkupAttribute.src.rawValue: PublicationURL.href(for: path, relativeTo: chapter.path), MarkupAttribute.alt.rawValue: alternativeText,
                     ]
                 )
             )
@@ -133,7 +133,7 @@ extension EBOOK {
                 guard contents.editFirstElement(id: elementID, { $0.children.append(image) }) else {
                     throw Failure.unknownElement(documentID: chapterID, elementID: elementID)
                 }
-                chapter.root[child: "body"] = contents
+                chapter.root[child: .body] = contents
             } else {
                 chapter.content.append(image)
             }
@@ -263,7 +263,7 @@ extension EBOOK {
         for index in documents.indices {
             let from = documents[index].path
             let to = copy.documents[index].path
-            guard documents[index].root[child: "head"]?[child: "base"] == nil else { continue }
+            guard documents[index].root[child: .head]?[child: .base] == nil else { continue }
             copy.documents[index].root.rewriteLinks { url in
                 guard !url.hasPrefix("#"), !url.hasPrefix("?"), !url.isEmpty,
                     case let .local(target, _) = PublicationURL.linkDestination(url, relativeTo: from)
@@ -280,17 +280,17 @@ extension EBOOK {
 
 extension EBOOK.Element {
     mutating func rewriteLinks(_ rewrite: (String) -> String?) {
-        guard attributes["xml:base"] == nil else { return }
-        if let css = attributes["style"] { attributes["style"] = AssetLink.rewriteCSS(css, rewrite) }
-        if let candidates = attributes["srcset"] {
-            attributes["srcset"] = AssetLink.rewriteCandidates(candidates, rewrite)
+        guard attributes[.xmlBase] == nil else { return }
+        if let css = attributes[.style] { attributes[.style] = AssetLink.rewriteCSS(css, rewrite) }
+        if let candidates = attributes[.srcset] {
+            attributes[.srcset] = AssetLink.rewriteCandidates(candidates, rewrite)
         }
         if localName == "style" {
             for i in children.indices {
                 if case let .text(css) = children[i] { children[i] = .text(AssetLink.rewriteCSS(css, rewrite)) }
             }
         }
-        for key in ["href", "src", "poster", "data", "cite", "longdesc"]
+        for key in MarkupAttribute.linkKeys
             + attributes.keys.filter({ $0.hasSuffix(":href") })
         {
             if let value = attributes[key], let replacement = rewrite(value) { attributes[key] = replacement }

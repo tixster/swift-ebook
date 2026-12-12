@@ -32,59 +32,63 @@ struct FB2ContentImport {
     func navigation(for document: EBOOK.Document) -> EBOOK.NavigationItem {
         let path = PublicationURL.href(for: document.path)
         func items(in section: Element) -> [EBOOK.NavigationItem] {
-            section.elements.filter { $0.localName == "section" }.flatMap { child in
+            section.elements.filter { $0.tag == .section }.flatMap { child in
                 let children = items(in: child)
-                guard let title = child[child: "title"]?.text, title.contains(where: { !$0.isWhitespace }),
+                guard let title = child[child: .title]?.text, title.contains(where: { !$0.isWhitespace }),
                     let id = child.id
                 else { return children }
                 return [EBOOK.NavigationItem(title: title, target: path + fragmentHref(id), children: children)]
             }
         }
-        let children = document.root[child: "section"].map(items(in:)) ?? []
+        let children = document.root[child: .section].map(items(in:)) ?? []
         return .init(title: document.title, target: path, children: children)
     }
 
     func root(for document: EBOOK.Document, language: String) -> Element {
         let source = document.root
-        let lang = source.attributes["xml:lang"] ?? language
+        let lang = source.attributes[.xmlLang] ?? language
         let head = Element(
-            "head",
-            children: [.element(Element("title", text: document.title))]
+            .head,
+            children: [.element(Element(.title, text: document.title))]
                 + stylesheets.map { path in
                     .element(
                         Element(
-                            "link",
+                            .link,
                             attributes: [
                                 "rel": "stylesheet", "type": MediaType.css,
-                                "href": PublicationURL.href(for: path, relativeTo: document.path),
+                                MarkupAttribute.href.rawValue: PublicationURL.href(
+                                    for: path,
+                                    relativeTo: document.path
+                                ),
                             ]
                         )
                     )
                 }
         )
         var bodyAttributes: [String: String] = [:]
-        if source.attributes["name"] == "notes" { bodyAttributes["epub:type"] = "footnotes" }
-        if source.attributes["name"] == "comments" { bodyAttributes["epub:type"] = "endnotes" }
+        if source.attributes[.name] == "notes" { bodyAttributes[.epubType] = "footnotes" }
+        if source.attributes[.name] == "comments" { bodyAttributes[.epubType] = "endnotes" }
         let children = source.children.flatMap { node -> [Node] in
             guard let element = node.element else { return [node] }
             let projected = project(
                 element,
                 path: document.path,
                 level: 1,
-                parent: "body",
+                parent: .body,
                 namespaces: source.attributes
             )
-            if element.localName == "section" {
+            if element.tag == .section {
                 for (name, value) in projected.attributes { bodyAttributes[name] = value }
                 return projected.children
             }
             return [.element(projected)]
         }
-        let body = Element("body", attributes: bodyAttributes, children: children)
+        let body = Element(.body, attributes: bodyAttributes, children: children)
         return Element(
-            "html",
+            .html,
             attributes: [
-                "xmlns": XMLNamespace.xhtml, "xmlns:epub": XMLNamespace.epub, "xml:lang": lang, "lang": lang,
+                "xmlns": XMLNamespace.xhtml, "xmlns:epub": XMLNamespace.epub, MarkupAttribute.xmlLang.rawValue: lang,
+                "lang": lang,
             ],
             children: [.element(head), .element(body)]
         )
@@ -94,111 +98,115 @@ struct FB2ContentImport {
         _ source: Element,
         path: String,
         level: Int,
-        parent: String,
+        parent: MarkupTag,
         namespaces: [String: String]
     ) -> Element {
         let scope = namespaces.merging(source.attributes.filter { $0.key.hasPrefix("xmlns") }) { _, local in local }
         var attributes = source.attributes.filter { key, _ in
-            ["id", "xml:id", "xml:lang", "alt", "title", "colspan", "rowspan"].contains(key)
+            [.id, .xmlID, .xmlLang, .alt, .title, .colSpan, .rowSpan].contains(MarkupAttribute(rawValue: key))
         }
-        var name = source.localName
-        let nextLevel = name == "section" && parent != "body" ? level + 1 : level
+        var name = source.tag
+        let nextLevel = name == .section && parent != .body ? level + 1 : level
         let children: [Node]
         switch name {
-        case "section", "p", "strong", "sub", "sup", "code", "table", "tr", "td", "th":
-            if ["tr", "th", "td"].contains(name) {
-                if let align = source.attributes["align"] {
+        case .section, .p, .strong, .sub, .sup, .code, .table, .tr, .td, .th:
+            if [.tr, .th, .td].contains(name) {
+                if let align = source.attributes[.align] {
                     attributes["style", default: ""] += "text-align: \(align);"
                 }
-                if let align = source.attributes["valign"] {
+                if let align = source.attributes[.valign] {
                     attributes["style", default: ""] += "vertical-align: \(align);"
                 }
             }
-        case "title":
+        case .title:
             let headings = source.elements.map { child -> Node in
-                if child.localName == "empty-line" { return .element(Element("br")) }
+                if child.tag == .emptyLine { return .element(Element(.br)) }
                 let body = child.children.map { node in
                     node.element.map {
-                        .element(project($0, path: path, level: level, parent: "title", namespaces: scope))
+                        .element(project($0, path: path, level: level, parent: .title, namespaces: scope))
                     } ?? node
                 }
                 return .element(
                     Element(
                         "h\(min(level, 6))",
                         attributes: child.attributes.filter {
-                            ["id", "xml:id", "xml:lang"].contains($0.key)
+                            [.id, .xmlID, .xmlLang].contains(MarkupAttribute(rawValue: $0.key))
                         },
                         children: body
                     )
                 )
             }
-            return Element("header", attributes: attributes, children: headings)
-        case "subtitle": name = "h\(min(level + 1, 6))"
-        case "style":
-            switch source.attributes["name"] {
-            case "underline": name = "u"
-            case "highlight": name = "mark"
+            return Element(.header, attributes: attributes, children: headings)
+        case .subtitle: name = MarkupTag(rawValue: "h\(min(level + 1, 6))")
+        case .style:
+            switch source.attributes[.name] {
+            case "underline": name = .u
+            case "highlight": name = .mark
             default:
-                name = "span"
-                attributes["class"] = source.attributes["name"]
+                name = .span
+                attributes[.class] = source.attributes[.name]
             }
-        case "strikethrough": name = "s"
-        case "emphasis": name = "em"
-        case "empty-line":
-            return Element("div", attributes: ["class": "empty-line"], children: [.element(Element("br"))])
-        case "poem", "stanza", "annotation":
-            attributes["class"] = name
-            name = "div"
-        case "v":
-            attributes["class"] = "verse"
-            name = "div"
-        case "text-author":
-            name = "p"
-            attributes["class"] = "text-author"
-        case "epigraph", "cite":
-            if name == "epigraph" { attributes["epub:type"] = "epigraph" }
-            name = "blockquote"
-        case "date":
-            name = "time"
-            attributes["datetime"] = source.attributes["value"]
-        case "image":
-            let href = source.linkedAttribute("href", inherited: scope)
-            let alt = attributes["alt"] ?? attributes["title"] ?? ""
+        case .strikethrough: name = .s
+        case .emphasis: name = .em
+        case .emptyLine:
+            return Element(.div, attributes: [.class: "empty-line"], children: [.element(Element(.br))])
+        case .poem, .stanza, .annotation:
+            attributes[.class] = name.rawValue
+            name = .div
+        case .v:
+            attributes[.class] = "verse"
+            name = .div
+        case .textAuthor:
+            name = .p
+            attributes[.class] = MarkupTag.textAuthor.rawValue
+        case .epigraph, .cite:
+            if name == .epigraph { attributes[.epubType] = "epigraph" }
+            name = .blockquote
+        case .date:
+            name = .time
+            attributes[.datetime] = source.attributes[.value]
+        case .image:
+            let href = source.linkedAttribute(MarkupAttribute.href.rawValue, inherited: scope)
+            let alt = attributes[.alt] ?? attributes[.title] ?? ""
             if let href, let id = EBOOK.fragmentID(href), let asset = resources[Array(id.utf8)] {
-                attributes["src"] = PublicationURL.href(for: asset, relativeTo: path)
+                attributes[.src] = PublicationURL.href(for: asset, relativeTo: path)
             } else if let href, case .external = PublicationURL.linkDestination(href, relativeTo: path) {
-                attributes["src"] = href
+                attributes[.src] = href
             } else {
-                return Element("span", text: alt, attributes: attributes.filter { $0.key != "alt" })
+                return Element(
+                    .span,
+                    text: alt,
+                    attributes: attributes.filter { $0.key != MarkupAttribute.alt.rawValue }
+                )
             }
-            attributes["alt"] = alt
-            return Element("img", attributes: attributes)
-        case "a":
-            if let url = source.linkedAttribute("href", inherited: scope) {
+            attributes[.alt] = alt
+            return Element(.img, attributes: attributes)
+        case .a:
+            if let url = source.linkedAttribute(MarkupAttribute.href.rawValue, inherited: scope) {
                 if let id = EBOOK.fragmentID(url) {
                     if let destination = nativeIDs[Array(id.utf8)] {
-                        attributes["href"] =
+                        attributes[.href] =
                             (destination == path ? "" : PublicationURL.href(for: destination, relativeTo: path))
                             + fragmentHref(id)
                     } else if let file = resources[Array(id.utf8)] {
-                        attributes["href"] = PublicationURL.href(for: file, relativeTo: path)
+                        attributes[.href] = PublicationURL.href(for: file, relativeTo: path)
                     }
                 } else {
-                    attributes["href"] = url
+                    attributes[.href] = url
                 }
             }
-            if attributes["href"] == nil {
-                name = "span"
-            } else if source.attributes["type"] == "note" {
-                attributes["epub:type"] = "noteref"
+            if attributes[.href] == nil {
+                name = .span
+            } else if source.attributes[.type] == "note" {
+                attributes[.epubType] = "noteref"
             }
         default:
-            attributes["class"] = name
-            name = "span"
+            attributes[.class] = name.rawValue
+            name = .span
         }
         children = source.children.map { child in
             child.element.map {
-                .element(project($0, path: path, level: nextLevel, parent: source.localName, namespaces: scope))
+                .element(project($0, path: path, level: nextLevel, parent: source.tag, namespaces: scope))
             } ?? child
         }
         return Element(name, attributes: attributes, children: children)

@@ -102,8 +102,8 @@ extension EPUB {
                 self.source = source
                 self.alternativeText = alternativeText
                 var attributes = attributes
-                attributes.removeValue(forKey: "src")
-                attributes.removeValue(forKey: "alt")
+                attributes.removeValue(forKey: MarkupAttribute.src.rawValue)
+                attributes.removeValue(forKey: MarkupAttribute.alt.rawValue)
                 self.attributes = attributes
             }
         }
@@ -134,18 +134,18 @@ extension EPUB {
             }
 
             let namespace = XHTMLTextMarkup.namespace
-            guard root.matches("html", in: namespace), let body = root.first("body", in: namespace) else {
+            guard root.matches(.html, in: namespace), let body = root.first(.body, in: namespace) else {
                 throw Failure.missingHTMLBody
             }
-            let head = root.first("head", in: namespace)
-            self.title = head?.first("title", in: namespace)?.text
-            self.language = root.attributes["xml:lang"] ?? root.attributes["lang"]
+            let head = root.first(.head, in: namespace)
+            self.title = head?.first(.title, in: namespace)?.text
+            self.language = root.attributes[.xmlLang] ?? root.attributes[.lang]
             self.stylesheets =
-                head?.all("link", in: namespace).compactMap { link in
-                    let rel = link.attributes["rel"]?.lowercased().split(whereSeparator: \.isWhitespace) ?? []
-                    return rel.contains("stylesheet") ? link.attributes["href"] : nil
+                head?.all(.link, in: namespace).compactMap { link in
+                    let rel = link.attributes[.rel]?.lowercased().split(whereSeparator: \.isWhitespace) ?? []
+                    return rel.contains("stylesheet") ? link.attributes[.href] : nil
                 } ?? []
-            self.inlineStylesheets = head?.all("style", in: namespace).map(\.text) ?? []
+            self.inlineStylesheets = head?.all(.style, in: namespace).map(\.text) ?? []
             let contentBlocks = Self.contentBlocks(in: body)
             self.contentBlocks = contentBlocks
             let containsStructures = contentBlocks.contains { block in
@@ -278,21 +278,21 @@ extension EPUB {
         ) throws {
             let viewportMeta = try viewport.map {
                 try RichTextXML.element(
-                    "meta",
+                    .meta,
                     attributes: ["name": "viewport", "content": EPUBFixedLayoutMarkup.viewportContent($0)],
                     content: nil
                 )
             } ?? ""
             let stylesheetLinks = try stylesheets.map { href in
                 try RichTextXML.element(
-                    "link",
-                    attributes: ["rel": "stylesheet", "type": MediaType.css, "href": href],
+                    .link,
+                    attributes: ["rel": "stylesheet", "type": MediaType.css, MarkupAttribute.href.rawValue: href],
                     content: nil
                 )
             }.joined()
             let inline = try inlineStylesheets.map { css in
                 try RichTextXML.element(
-                    "style",
+                    .style,
                     attributes: ["type": MediaType.css],
                     content: PublicationXML.escape(css)
                 )
@@ -327,7 +327,7 @@ extension EPUB {
             case let .text(text):
                 let tag: String
                 switch text.kind {
-                case .paragraph: tag = "p"
+                case .paragraph: tag = MarkupTag.p.rawValue
                 case let .heading(level):
                     guard (1...6).contains(level) else { throw RichTextError.invalidHeadingLevel(level) }
                     tag = "h\(level)"
@@ -335,12 +335,12 @@ extension EPUB {
                 return XHTMLStructureMarkup.element(tag, attributes: text.attributes, content: text.content)
             case let .image(image):
                 var attributes = image.attributes
-                attributes["src"] = image.source
-                attributes["alt"] = image.alternativeText
+                attributes[.src] = image.source
+                attributes[.alt] = image.alternativeText
                 let imageNode = RichText.element(.init(.image, attributes: attributes))
                 // EPUB 2 requires block-level children of body.
                 return wrapImage
-                    ? XHTMLStructureMarkup.element("div", attributes: [:], content: [imageNode]) : imageNode
+                    ? XHTMLStructureMarkup.element(MarkupTag.div.rawValue, attributes: [:], content: [imageNode]) : imageNode
             case let .list(list):
                 return try XHTMLStructureMarkup.node(for: list, version: version)
             case let .table(table):
@@ -366,17 +366,17 @@ extension EPUB {
 
         private static func isContent(_ element: PublicationXML.Element) -> Bool {
             element.namespace == XHTMLTextMarkup.namespace
-                && !["script", "style", "template"].contains(element.localName)
+                && ![.script, .style, .template].contains(element.tag)
         }
 
         static func contentBlock(for element: PublicationXML.Element) -> Block? {
             guard element.namespace == XHTMLTextMarkup.namespace else { return nil }
             if let block = textBlock(for: element) { return .text(block) }
-            if element.localName == "img", let source = element.attributes["src"] {
+            if element.tag == .img, let source = element.attributes[.src] {
                 return .image(
                     .init(
                         source: source,
-                        alternativeText: element.attributes["alt"] ?? "",
+                        alternativeText: element.attributes[.alt] ?? "",
                         attributes: element.attributes
                     )
                 )
@@ -387,9 +387,9 @@ extension EPUB {
         static func textBlock(for element: PublicationXML.Element) -> TextBlock? {
             guard element.namespace == XHTMLTextMarkup.namespace else { return nil }
             let kind: TextBlock.Kind
-            switch element.localName {
-            case "p": kind = .paragraph
-            case "h1", "h2", "h3", "h4", "h5", "h6":
+            switch element.tag {
+            case .p: kind = .paragraph
+            case .h1, .h2, .h3, .h4, .h5, .h6:
                 kind = .heading(level: Int(element.localName.dropFirst()) ?? 1)
             default: return nil
             }
@@ -433,5 +433,13 @@ extension EPUB.Asset {
             requiredModules: requiredModules,
             mediaOverlayID: mediaOverlayID
         )
+    }
+}
+
+extension EPUB {
+    /// Reads a local XHTML document as portable reading blocks.
+    public func blocks(in resourceID: String) throws -> [BookBlock] {
+        let root = try PublicationXML(data: resourceData(id: resourceID)).root
+        return (root.first(.body, in: XMLNamespace.xhtml) ?? root).bookBlocks()
     }
 }

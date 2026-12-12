@@ -81,7 +81,7 @@ extension EPUB {
 
         public var xhtmlReadingOrderIDs: [String] {
             spineItems.compactMap { item in
-                guard let id = item.attributes["idref"], xhtmlManifestItem(id) != nil else { return nil }
+                guard let id = item.attributes[.idRef], xhtmlManifestItem(id) != nil else { return nil }
                 return id
             }
         }
@@ -175,13 +175,13 @@ extension EPUB {
         @discardableResult
         public func setIdentifier(_ identifier: String) throws -> Self {
             try Self.requireValue(identifier, field: "identifier")
-            guard let id = package.root.attributes["unique-identifier"], let dublinCore else {
+            guard let id = package.root.attributes[.uniqueIdentifier], let dublinCore else {
                 throw Failure.missingElement("unique-identifier")
             }
-            if let element = dublinCore.all("identifier", in: Self.dc).first(where: { $0.attributes["id"] == id }) {
+            if let element = dublinCore.all("identifier", in: Self.dc).first(where: { $0.attributes[.id] == id }) {
                 guard element.replaceText(with: identifier) else { throw CreationError.invalidMetadata("identifier") }
             } else {
-                try addMetadata(.dublinCore(.identifier, identifier, attributes: ["id": id]))
+                try addMetadata(.dublinCore(.identifier, identifier, attributes: [MarkupAttribute.id.rawValue: id]))
             }
             return self
         }
@@ -249,11 +249,11 @@ extension EPUB {
             let index = index ?? documents.count
             guard (0...documents.count).contains(index) else { throw Failure.invalidSpineIndex(index) }
             let nextID = documents.indices.contains(index) ? documents[index] : nil
-            let before = nextID.flatMap { id in spineItems.first { $0.attributes["idref"] == id } }
+            let before = nextID.flatMap { id in spineItems.first { $0.attributes[.idRef] == id } }
             let nextPath = nextID.flatMap(xhtmlManifestItem).flatMap(location)
             let item = try Self.element(
                 "item",
-                attributes: ["id": id, "href": href, "media-type": MediaType.xhtml]
+                attributes: [MarkupAttribute.id.rawValue: id, MarkupAttribute.href.rawValue: href, "media-type": MediaType.xhtml]
             )
             let itemref = try Self.element(
                 "itemref",
@@ -329,7 +329,7 @@ extension EPUB {
         ///   - isLinear: Whether the document belongs to the main reading order.
         @discardableResult
         public func setSpineItemLinearity(id: String, isLinear: Bool) throws -> Self {
-            let matches = spineItems.filter { $0.attributes["idref"] == id }
+            let matches = spineItems.filter { $0.attributes[.idRef] == id }
             guard !matches.isEmpty else { throw Failure.unknownSpineItem(id) }
             for item in matches {
                 item.setAttribute("linear", to: isLinear ? nil : "no")
@@ -364,10 +364,10 @@ extension EPUB {
             let path = try contentDocumentPath(id)
             if protectedPaths.contains(path) { throw Failure.protectedResource(path) }
             if let item = xhtmlManifestItem(id) { manifest?.removeChild(item) }
-            for item in spineItems where item.attributes["idref"] == id { spine?.removeChild(item) }
+            for item in spineItems where item.attributes[.idRef] == id { spine?.removeChild(item) }
             if let guide = package.root.first("guide", in: Self.opf) {
                 for reference in guide.all("reference", in: Self.opf)
-                where reference.attributes["href"].flatMap({ Self.localPath($0, relativeTo: packagePath) }) == path {
+                where reference.attributes[.href].flatMap({ Self.localPath($0, relativeTo: packagePath) }) == path {
                     guide.removeChild(reference)
                 }
                 if guide.all("reference", in: Self.opf).isEmpty { package.root.removeChild(guide) }
@@ -405,8 +405,8 @@ extension EPUB {
                     throw CreationError.invalidModificationDate
                 }
                 let property = EPUBMetadataMarkup.modifiedProperty
-                let elements = metadata.all("meta", in: Self.opf).filter {
-                    $0.attributes["property"] == property && $0.attributes["refines"] == nil
+                let elements = metadata.all(.meta, in: Self.opf).filter {
+                    $0.attributes[.property] == property && $0.attributes[.refines] == nil
                 }
                 let stamp = modifiedAt.formatted(.iso8601)
                 if let element = elements.first {
@@ -419,7 +419,7 @@ extension EPUB {
             }
 
             try validateMetadataReferences()
-            guard spineItems.contains(where: { $0.attributes["linear"] != "no" }) else {
+            guard spineItems.contains(where: { $0.attributes[.linear] != "no" }) else {
                 throw CreationError.invalidReadingOrder("spine")
             }
             var output = replacements
@@ -473,9 +473,9 @@ extension EPUB {
         private var spineItems: [Element] { spine?.all("itemref", in: Self.opf) ?? [] }
 
         private var legacyNavigationPath: String? {
-            guard let id = spine?.attributes["toc"],
+            guard let id = spine?.attributes[.toc],
                 let item = manifest?.all("item", in: Self.opf).first(where: {
-                    $0.matchesID(id) && $0.attributes["media-type"] == MediaType.ncx
+                    $0.matchesID(id) && $0.attributes[.mediaType] == MediaType.ncx
                 })
             else { return nil }
             return location(of: item)
@@ -522,15 +522,15 @@ extension EPUB {
         }
 
         private static func identifier(in root: Element, container: Element?) -> String? {
-            guard let id = root.attributes["unique-identifier"] else { return nil }
-            return container?.all("identifier", in: dc).first { $0.attributes["id"] == id }?.text
+            guard let id = root.attributes[.uniqueIdentifier] else { return nil }
+            return container?.all("identifier", in: dc).first { $0.attributes[.id] == id }?.text
         }
 
         private func validateMetadataReferences() throws {
             var ids: Set<String> = []
             var elements = [package.root]
             while let element = elements.popLast() {
-                if let id = element.attributes["id"] ?? element.attributes["xml:id"] {
+                if let id = element.attributes[.id] ?? element.attributes[.xmlID] {
                     guard ids.insert(id).inserted else { throw CreationError.duplicateIdentifier(id) }
                 }
                 elements.append(contentsOf: element.elements)
@@ -556,20 +556,20 @@ extension EPUB {
 
         private func xhtmlManifestItem(_ id: String) -> Element? {
             manifest?.all("item", in: Self.opf).first { item in
-                item.matchesID(id) && item.attributes["media-type"] == MediaType.xhtml
+                item.matchesID(id) && item.attributes[.mediaType] == MediaType.xhtml
                     && location(of: item).map { $0 != navigationPath } == true
             }
         }
 
         private func contentDocumentPath(_ id: String) throws -> String {
-            guard spineItems.contains(where: { $0.attributes["idref"] == id }),
+            guard spineItems.contains(where: { $0.attributes[.idRef] == id }),
                 let item = xhtmlManifestItem(id), let path = location(of: item)
             else { throw Failure.unknownContentDocument(id) }
             return path
         }
 
         private func location(of item: Element) -> String? {
-            guard let href = item.attributes["href"],
+            guard let href = item.attributes[.href],
                 case let .archive(path) = EPUBPackageReader.location(of: href, relativeTo: packagePath)
             else { return nil }
             return path

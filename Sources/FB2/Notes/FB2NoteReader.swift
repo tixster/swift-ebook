@@ -8,7 +8,7 @@ struct FB2NoteReader {
         let location = NoteLocation(anchor: id)
         guard let path = anchor(id), let target = path.last else { throw NoteResolutionError.missingAnchor(location) }
         let container =
-            target.matches("section", in: FB2TextMarkup.namespace) || paragraph(for: target) != nil
+            target.matches(.section, in: FB2TextMarkup.namespace) || paragraph(for: target) != nil
             ? target : path.dropLast().reversed().first { paragraph(for: $0) != nil } ?? target
         let content = blocks(in: container)
         return try NoteReading.resolve(at: location, blocks: content) { link in
@@ -18,8 +18,8 @@ struct FB2NoteReader {
             else { return nil }
             let referencesNote =
                 target.path { candidate in
-                    guard candidate.matches("a", in: FB2TextMarkup.namespace),
-                        let href = candidate.attribute("href", in: xlink),
+                    guard candidate.matches(.a, in: FB2TextMarkup.namespace),
+                        let href = candidate.attribute(.href, in: xlink),
                         let destination = FB2LinkValidator.fragment(from: href)
                     else { return false }
                     return destination.utf8.elementsEqual(id.utf8)
@@ -30,14 +30,14 @@ struct FB2NoteReader {
     }
 
     private func anchor(_ id: String) -> [PublicationXML.Element]? {
-        root.all("body", in: FB2TextMarkup.namespace).lazy.compactMap { body in
+        root.all(.body, in: FB2TextMarkup.namespace).lazy.compactMap { body in
             body.path { $0.matchesID(id) }
         }.first
     }
 
     private func paragraph(for element: PublicationXML.Element) -> TextBlock? {
         guard element.namespace == FB2TextMarkup.namespace,
-            ["p", "subtitle", "v", "text-author", "th", "td"].contains(element.localName)
+            [.p, .subtitle, .v, .textAuthor, .th, .td].contains(element.tag)
         else { return nil }
         return TextBlock(content: FB2TextMarkup.read(element), attributes: element.attributes)
     }

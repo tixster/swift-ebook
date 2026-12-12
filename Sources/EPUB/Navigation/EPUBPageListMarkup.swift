@@ -25,8 +25,8 @@ enum EPUBPageListMarkup {
         case .epub3:
             var found: [Element] = []
             func find(_ element: Element) {
-                if element.matches("nav", in: xhtml),
-                    element.attribute("type", in: epub)?.split(whereSeparator: \.isWhitespace)
+                if element.matches(.nav, in: xhtml),
+                    element.attribute(.type, in: epub)?.split(whereSeparator: \.isWhitespace)
                         .contains(where: { $0 == EPUBNavigationType.pages })
                         == true
                 {
@@ -34,7 +34,7 @@ enum EPUBPageListMarkup {
                 }
                 for child in element.elements { find(child) }
             }
-            if let body = root.first("body", in: xhtml) { find(body) }
+            if let body = root.first(.body, in: xhtml) { find(body) }
             lists = found
         }
         guard let first = lists.first else { return (nil, []) }
@@ -49,7 +49,7 @@ enum EPUBPageListMarkup {
             var ids: Set<String> = []
             func reserveIDs(_ element: Element) {
                 if element.matches("pageTarget", in: ncx) { return }
-                if let id = element.attributes["id"] { ids.insert(id) }
+                if let id = element.attributes[.id] { ids.insert(id) }
                 for child in element.elements { reserveIDs(child) }
             }
             reserveIDs(root)
@@ -57,14 +57,14 @@ enum EPUBPageListMarkup {
                 let location = "pageList/pageTarget[\(index + 1)]"
                 let contents = target.all("content", in: ncx)
                 guard let label = ncxLabel(target), contents.count == 1,
-                    let href = contents.first?.attributes["src"], !normalized(href).isEmpty,
-                    let type = target.attributes["type"].flatMap(Page.NCX.Kind.init(rawValue:)),
-                    let id = target.attributes["id"], PublicationXML.isNCName(id), ids.insert(id).inserted
+                    let href = contents.first?.attributes[.src], !normalized(href).isEmpty,
+                    let type = target.attributes[.type].flatMap(Page.NCX.Kind.init(rawValue:)),
+                    let id = target.attributes[.id], PublicationXML.isNCName(id), ids.insert(id).inserted
                 else {
                     report(.invalidPageReference, location)
                     continue
                 }
-                let value = target.attributes["value"]
+                let value = target.attributes[.value]
                 if let value {
                     guard let number = positiveInteger(value), numbers[type, default: []].insert(number).inserted else {
                         report(.invalidPageReference, location + "/@value")
@@ -74,29 +74,29 @@ enum EPUBPageListMarkup {
                 pages.append(Page(label: label, href: href, ncx: .init(kind: type, value: value, id: id)))
             }
         case .epub3:
-            let orderedLists = first.all("ol", in: xhtml)
+            let orderedLists = first.all(.ol, in: xhtml)
             let heading = first.elements.first {
                 $0.namespace == xhtml && ["h1", "h2", "h3", "h4", "h5", "h6"].contains($0.localName)
             }
             title = heading.map { normalized($0.text) }
             if orderedLists.count != 1 { report(.invalidPageList, "nav/page-list/ol") }
             func readItems(_ list: Element, location: String) {
-                let items = list.all("li", in: xhtml)
+                let items = list.all(.li, in: xhtml)
                 if items.isEmpty { report(.invalidPageList, location) }
                 for (index, item) in items.enumerated() {
                     let itemPath = "\(location)/li[\(index + 1)]"
-                    let links = item.all("a", in: xhtml)
-                    let nested = item.all("ol", in: xhtml)
+                    let links = item.all(.a, in: xhtml)
+                    let nested = item.all(.ol, in: xhtml)
                     if let link = links.first {
                         let text = navigationLabel(link)
-                        if let href = link.attributes["href"], !normalized(href).isEmpty, !text.isEmpty,
+                        if let href = link.attributes[.href], !normalized(href).isEmpty, !text.isEmpty,
                             links.count == 1
                         {
                             pages.append(Page(label: text, href: href))
                         } else {
                             report(.invalidPageReference, itemPath)
                         }
-                    } else if nested.isEmpty || item.first("span", in: xhtml) == nil {
+                    } else if nested.isEmpty || item.first(.span, in: xhtml) == nil {
                         report(.invalidPageReference, itemPath)
                     }
                     if nested.count > 1 { report(.invalidPageList, itemPath) }
@@ -125,7 +125,7 @@ enum EPUBPageListMarkup {
             }
             let label = PublicationXML.escape(page.label)
             if version == .epub3 {
-                return "<li>" + (try RichTextXML.element("a", attributes: ["href": page.href], content: label))
+                return "<li>" + (try RichTextXML.element(.a, attributes: [MarkupAttribute.href.rawValue: page.href], content: label))
                     + "</li>"
             }
 
@@ -135,7 +135,7 @@ enum EPUBPageListMarkup {
             if metadata.id == nil {
                 while !identifiers.insert(generated).inserted { generated.append("-") }
             }
-            var attributes = ["id": metadata.id ?? generated, "type": metadata.kind.rawValue]
+            var attributes = [MarkupAttribute.id.rawValue: metadata.id ?? generated, "type": metadata.kind.rawValue]
             if let value = metadata.value {
                 guard let canonical = positiveInteger(value),
                     numbers[metadata.kind, default: []].insert(canonical).inserted
@@ -145,9 +145,9 @@ enum EPUBPageListMarkup {
                 if canonical.count > maximum.count || (canonical.count == maximum.count && canonical > maximum) {
                     maximum = canonical
                 }
-                attributes["value"] = value
+                attributes[.value] = value
             }
-            let link = try RichTextXML.element("content", attributes: ["src": page.href], content: nil)
+            let link = try RichTextXML.element("content", attributes: [MarkupAttribute.src.rawValue: page.href], content: nil)
             return try RichTextXML.element(
                 "pageTarget",
                 attributes: attributes,
@@ -187,15 +187,15 @@ enum EPUBPageListMarkup {
             switch node {
             case let .text(value): return value
             case let .element(element):
-                if element.matches("img", in: xhtml) {
-                    return element.attributes["alt"] ?? element.attributes["title"] ?? ""
+                if element.matches(.img, in: xhtml) {
+                    return element.attributes[.alt] ?? element.attributes[.title] ?? ""
                 }
-                if element.localName == "svg" { return element.first("title", in: element.namespace ?? "")?.text ?? "" }
+                if element.localName == "svg" { return element.first(.title, in: element.namespace ?? "")?.text ?? "" }
                 return element.children.map(text).joined()
             case .markup: return ""
             }
         }
         let label = normalized(link.children.map(text).joined())
-        return label.isEmpty ? normalized(link.attributes["title"] ?? "") : label
+        return label.isEmpty ? normalized(link.attributes[.title] ?? "") : label
     }
 }

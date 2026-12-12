@@ -12,15 +12,15 @@ extension FB2 {
 
         init(_ element: PublicationXML.Element, index: Int) {
             let namespace = FB2TextMarkup.namespace
-            let title = element.first("title", in: namespace)
-            self.name = element.attributes["name"]
+            let title = element.first(.title, in: namespace)
+            self.name = element.attributes[.name]
             self.title = TextSection.paragraphs(in: title)
             self.formattedTitle = FB2BlockMarkup.title(title)
-            self.language = element.attributes["xml:lang"]
-            self.epigraphs = element.all("epigraph", in: namespace).map(FB2BlockMarkup.epigraph)
+            self.language = element.attributes[.xmlLang]
+            self.epigraphs = element.all(.epigraph, in: namespace).map(FB2BlockMarkup.epigraph)
             self.leadingImage = element.fb2Children.first
-                .flatMap { $0.localName == "image" ? FB2BlockMarkup.imageReference($0) : nil }
-            self.sections = element.all("section", in: namespace).enumerated().map { childIndex, child in
+                .flatMap { $0.tag == .image ? FB2BlockMarkup.imageReference($0) : nil }
+            self.sections = element.all(.section, in: namespace).enumerated().map { childIndex, child in
                 TextSection(child, location: SectionLocation(bodyIndex: index, sectionIndices: [childIndex]))
             }
         }
@@ -66,27 +66,27 @@ extension FB2 {
 
         init(_ element: PublicationXML.Element, location: SectionLocation) {
             let namespace = FB2TextMarkup.namespace
-            let title = element.first("title", in: namespace)
-            self.id = element.attributes["id"]
+            let title = element.first(.title, in: namespace)
+            self.id = element.attributes[.id]
             self.location = location
             self.title = Self.paragraphs(in: title)
             self.formattedTitle = FB2BlockMarkup.title(title)
-            self.language = element.attributes["xml:lang"]
-            self.epigraphs = element.all("epigraph", in: namespace).map(FB2BlockMarkup.epigraph)
+            self.language = element.attributes[.xmlLang]
+            self.epigraphs = element.all(.epigraph, in: namespace).map(FB2BlockMarkup.epigraph)
             self.leadingImage = element.fb2Children.drop(while: {
-                $0.localName == "title" || $0.localName == "epigraph"
+                $0.tag == .title || $0.tag == .epigraph
             }).first
-                .flatMap { $0.localName == "image" ? FB2BlockMarkup.imageReference($0) : nil }
-            self.annotation = element.first("annotation", in: namespace).map(FB2MetadataMarkup.annotation)
+                .flatMap { $0.tag == .image ? FB2BlockMarkup.imageReference($0) : nil }
+            self.annotation = element.first(.annotation, in: namespace).map(FB2MetadataMarkup.annotation)
             self.blocks = FB2BlockMarkup.sectionBlocks(in: element).compactMap(FB2BlockMarkup.sectionBlock)
             self.paragraphs = Self.paragraphs(in: element)
-            self.sections = element.all("section", in: namespace).enumerated().map { index, child in
+            self.sections = element.all(.section, in: namespace).enumerated().map { index, child in
                 Self(child, location: location.appending(index))
             }
         }
 
         static func paragraphs(in element: PublicationXML.Element?) -> [TextBlock] {
-            element?.all("p", in: FB2TextMarkup.namespace).map {
+            element?.all(.p, in: FB2TextMarkup.namespace).map {
                 TextBlock(content: FB2TextMarkup.read($0), attributes: $0.attributes)
             } ?? []
         }

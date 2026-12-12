@@ -1,0 +1,58 @@
+/// Portable reading and authoring blocks. Use the original XML for lossless, format-specific edits.
+public indirect enum BookBlock: Equatable, Sendable {
+    case heading(level: Int, text: [RichText])
+    case paragraph([RichText])
+    case image(source: String, alternativeText: String = "")
+    case quote([BookBlock])
+    case poem(stanzas: [[TextBlock]], title: [RichText] = [], authors: [TextBlock] = [])
+    case table(rows: [[Cell]], caption: [RichText] = [])
+    case list(ordered: Bool, items: [[BookBlock]], start: Int = 1)
+    case section(id: String? = nil, blocks: [BookBlock])
+    case code(String)
+    case separator
+
+    public struct Cell: Equatable, Sendable {
+        public var content: [RichText]
+        public var isHeader: Bool
+        public var attributes: [String: String]
+
+        public init(_ content: [RichText], isHeader: Bool = false, attributes: [String: String] = [:]) {
+            self.content = content
+            self.isHeader = isHeader
+            self.attributes = attributes
+        }
+    }
+
+    public static func paragraph(_ text: String) -> Self { .paragraph([.text(text)]) }
+    public static func heading(_ text: String, level: Int = 1) -> Self { .heading(level: level, text: [.text(text)]) }
+
+    public var plainText: String {
+        func text(_ content: [RichText]) -> String { content.map(\.plainText).joined() }
+        func lines(_ blocks: [BookBlock]) -> String { blocks.map(\.plainText).joined(separator: "\n") }
+        switch self {
+        case let .heading(_, content), let .paragraph(content): return text(content)
+        case let .image(_, alt): return alt
+        case let .section(_, blocks), let .quote(blocks): return lines(blocks)
+        case let .list(_, items, _): return items.map(lines).joined(separator: "\n")
+        case let .code(value): return value
+        case .separator: return ""
+        case let .table(rows, caption):
+            let cells = rows.map { $0.map { text($0.content) }.joined(separator: "\t") }
+            return ([text(caption)] + cells).filter { !$0.isEmpty }.joined(separator: "\n")
+        case let .poem(stanzas, title, authors):
+            let verses = stanzas.map { $0.map(\.plainText).joined(separator: "\n") }.joined(separator: "\n\n")
+            return ([text(title), verses] + authors.map(\.plainText)).filter { !$0.isEmpty }.joined(separator: "\n")
+        }
+    }
+}
+
+@resultBuilder
+public enum BookBlockBuilder {
+    public static func buildExpression(_ block: BookBlock) -> [BookBlock] { [block] }
+    public static func buildExpression(_ blocks: [BookBlock]) -> [BookBlock] { blocks }
+    public static func buildBlock(_ components: [BookBlock]...) -> [BookBlock] { components.flatMap { $0 } }
+    public static func buildOptional(_ component: [BookBlock]?) -> [BookBlock] { component ?? [] }
+    public static func buildEither(first component: [BookBlock]) -> [BookBlock] { component }
+    public static func buildEither(second component: [BookBlock]) -> [BookBlock] { component }
+    public static func buildArray(_ components: [[BookBlock]]) -> [BookBlock] { components.flatMap { $0 } }
+}

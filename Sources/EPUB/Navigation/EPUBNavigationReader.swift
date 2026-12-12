@@ -19,9 +19,9 @@ enum EPUBNavigationReader {
             guard !items.isEmpty else { throw EPUB.Failure.invalidNavigationDocument }
             return items
         case .epub3:
-            guard let body = root.first("body", in: xhtml),
+            guard let body = root.first(.body, in: xhtml),
                 let navigation = findContents(in: body),
-                let list = navigation.first("ol", in: xhtml)
+                let list = navigation.first(.ol, in: xhtml)
             else { throw EPUB.Failure.invalidNavigationDocument }
             return navigationItems(in: list, resolveTarget: resolveTarget)
         }
@@ -34,7 +34,7 @@ enum EPUBNavigationReader {
         try parent.all("navPoint", in: ncx).map { point in
             let labels = point.all("navLabel", in: ncx)
             guard let label = labels.lazy.compactMap({ $0.first("text", in: ncx) }).first,
-                let href = point.first("content", in: ncx)?.attributes["src"], !href.isEmpty
+                let href = point.first("content", in: ncx)?.attributes[.src], !href.isEmpty
             else {
                 throw EPUB.Failure.invalidNavigationDocument
             }
@@ -48,8 +48,8 @@ enum EPUBNavigationReader {
     }
 
     static func findContents(in element: PublicationXML.Element) -> PublicationXML.Element? {
-        if element.matches("nav", in: xhtml),
-            tokens(element.attribute("type", in: epub)).contains(EPUBNavigationType.contents)
+        if element.matches(.nav, in: xhtml),
+            tokens(element.attribute(.type, in: epub)).contains(EPUBNavigationType.contents)
         {
             return element
         }
@@ -60,10 +60,10 @@ enum EPUBNavigationReader {
         in list: PublicationXML.Element,
         resolveTarget: (String) -> EPUB.NavigationTarget?
     ) -> [EPUB.NavigationItem] {
-        list.all("li", in: xhtml).compactMap { item in
-            guard let label = item.first("a", in: xhtml) ?? item.first("span", in: xhtml) else { return nil }
-            let href = label.matches("a", in: xhtml) ? label.attributes["href"] : nil
-            let children = item.first("ol", in: xhtml).map { navigationItems(in: $0, resolveTarget: resolveTarget) }
+        list.all(.li, in: xhtml).compactMap { item in
+            guard let label = item.first(.a, in: xhtml) ?? item.first(.span, in: xhtml) else { return nil }
+            let href = label.matches(.a, in: xhtml) ? label.attributes[.href] : nil
+            let children = item.first(.ol, in: xhtml).map { navigationItems(in: $0, resolveTarget: resolveTarget) }
             return EPUB.NavigationItem(
                 title: EPUBPageListMarkup.navigationLabel(label),
                 href: href,

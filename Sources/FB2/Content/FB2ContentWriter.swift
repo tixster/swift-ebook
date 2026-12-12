@@ -43,7 +43,7 @@ struct FB2ContentWriter {
     }
 
     mutating func section(_ section: FB2.Section) throws -> String {
-        let attributes = ["id": section.id, "xml:lang": section.language].compactMapValues { $0 }
+        let attributes = [MarkupAttribute.id.rawValue: section.id, MarkupAttribute.xmlLang.rawValue: section.language].compactMapValues { $0 }
         try registerIdentifier(section.id)
         var heading =
             try section.formattedTitle.map { try title($0) }
@@ -72,7 +72,7 @@ struct FB2ContentWriter {
             heading += try sectionDecoration(image: leadingImage, annotation: section.annotation)
             content = try sections.map { try self.section($0) }.joined()
         }
-        return try RichTextXML.element("section", attributes: attributes, content: heading + content)
+        return try RichTextXML.element(.section, attributes: attributes, content: heading + content)
     }
 
     private mutating func sectionDecoration(
@@ -89,7 +89,7 @@ struct FB2ContentWriter {
         case let .richParagraph(text, attributes): try paragraph(text, attributes: attributes)
         case let .image(image): "<p>\(try self.image(image))</p>"
         case let .imageReference(image): try imageReference(image)
-        case let .subtitle(text): try formatted(text, as: "subtitle")
+        case let .subtitle(text): try formatted(text, as: .subtitle)
         case let .poem(poem): try self.poem(poem)
         case let .citation(citation): try self.citation(citation)
         case let .table(table): try self.table(table)
@@ -97,19 +97,19 @@ struct FB2ContentWriter {
         }
     }
 
-    mutating func paragraph(_ text: [RichText], attributes: [String: String], tag: String = "p") throws -> String {
+    mutating func paragraph(_ text: [RichText], attributes: [String: String], tag: MarkupTag = .p) throws -> String {
         var attributes = attributes
         let content: [RichText]
         if createsNotes && NoteRegistry.containsReference(in: text) {
-            let id = attributes["id"] ?? notes.allocateID("note-ref")
-            attributes["id"] = id
+            let id = attributes[.id] ?? notes.allocateID("note-ref")
+            attributes[.id] = id
             content = try NoteRegistry.replaceReferences(in: text) { reference in
                 let entry = try notes.register(reference.note, backlink: fragmentHref(id))
                 return .element(
                     .init(
                         .link,
                         children: NoteRegistry.label(for: reference, number: entry.number),
-                        attributes: ["href": fragmentHref(entry.anchor)],
+                        attributes: [MarkupAttribute.href.rawValue: fragmentHref(entry.anchor)],
                         linkRole: .noteReference
                     )
                 )
@@ -117,7 +117,7 @@ struct FB2ContentWriter {
         } else {
             content = text
         }
-        try registerIdentifier(attributes["id"])
+        try registerIdentifier(attributes[.id])
         return try RichTextXML.element(tag, attributes: attributes, content: FB2TextMarkup.write(content))
     }
 
@@ -126,7 +126,7 @@ struct FB2ContentWriter {
         return try entries.map { entry in
             try registerIdentifier(entry.anchor)
             let paragraphs = try entry.note.blocks.map { block in
-                let tag = block.kind == .paragraph ? "p" : "subtitle"
+                let tag: MarkupTag = block.kind == .paragraph ? .p : .subtitle
                 return try paragraph(block.content, attributes: block.attributes, tag: tag)
             }.joined()
             let backlinks = entry.backlinks.enumerated().flatMap { index, href -> [RichText] in
@@ -135,8 +135,8 @@ struct FB2ContentWriter {
                 return index == 0 ? [link] : [.text(" "), link]
             }
             return try RichTextXML.element(
-                "section",
-                attributes: ["id": entry.anchor],
+                .section,
+                attributes: [MarkupAttribute.id.rawValue: entry.anchor],
                 content: paragraphs + paragraph(backlinks, attributes: [:])
             )
         }.joined()
@@ -160,8 +160,8 @@ struct FB2ContentWriter {
         try registerIdentifier(attachment.id)
         binaries.append(
             try RichTextXML.element(
-                "binary",
-                attributes: ["id": attachment.id, "content-type": attachment.mediaType],
+                .binary,
+                attributes: [MarkupAttribute.id.rawValue: attachment.id, "content-type": attachment.mediaType],
                 content: attachment.data.base64EncodedString()
             )
         )

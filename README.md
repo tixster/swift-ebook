@@ -182,6 +182,20 @@ let notes = try fb2.xpath("//fb:body[@name='notes']//fb:section/@id")
 See [XPath support](Sources/EBOOKCore/EBOOKCore.docc/PublicationQueries.md)
 for syntax, namespace aliases, and limitations.
 
+### Search, analyze, and optimize
+
+```swift
+let matches = try book.search("river", options: [.wholeWords, .caseInsensitive])
+let edited = try book.replacingText("river", with: "stream", in: "intro")
+print(edited.statistics.wordCount, edited.statistics.estimatedReadingTime)
+let result = try edited.optimized(options: [.deduplicateResources, .normalizePaths])
+print(result.report.savedBytes, result.report.blockers)
+```
+
+Use `chapter.blocks` for structured content and `BookBlockBuilder` for
+declarative authoring. See [search, typed markup, and optimization](Sources/EBOOK/EBOOK.docc/SearchBlocksAndOptimization.md)
+for examples, offset semantics, and the scope of each optimization pass.
+
 ### Open, inspect, and diagnose books
 
 ```swift

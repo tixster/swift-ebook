@@ -17,3 +17,4 @@ into the common model. Export writes a new publication from that model.
 ### Guides
 
 - <doc:AuthoringAndConversion>
+- <doc:SearchBlocksAndOptimization>

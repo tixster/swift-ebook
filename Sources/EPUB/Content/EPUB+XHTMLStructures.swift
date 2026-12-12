@@ -155,13 +155,13 @@ extension EPUB.XHTMLDocument {
             public var attributes: [String: String]
 
             public var columnSpan: Int? {
-                get { attributes["colspan"].flatMap(Int.init) }
-                set { attributes["colspan"] = newValue.map(String.init) }
+                get { attributes[.colSpan].flatMap(Int.init) }
+                set { attributes[.colSpan] = newValue.map(String.init) }
             }
 
             public var rowSpan: Int? {
-                get { attributes["rowspan"].flatMap(Int.init) }
-                set { attributes["rowspan"] = newValue.map(String.init) }
+                get { attributes[.rowSpan].flatMap(Int.init) }
+                set { attributes[.rowSpan] = newValue.map(String.init) }
             }
 
             /// Creates a `Cell` value.

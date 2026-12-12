@@ -29,7 +29,7 @@ extension EBOOK {
         }
     }
 
-    private func usageIndex() -> [String: [ResourceUsage]] {
+    func usageIndex() -> [String: [ResourceUsage]] {
         var index: [String: [ResourceUsage]] = [:]
         var files: [[UInt8]: String] = [:]
         for item in resources {
@@ -44,7 +44,7 @@ extension EBOOK {
         }
         func visit(_ item: NavigationItem) {
             if let href = item.target {
-                add(.init(href: href, base: "_", attribute: "href", illustration: false), source: .navigation)
+                add(.init(href: href, base: "_", attribute: MarkupAttribute.href.rawValue, illustration: false), source: .navigation)
             }
             item.children.forEach(visit)
         }
@@ -115,7 +115,7 @@ extension EBOOK {
             copy.navigation = navigation.map(update)
             for index in documents.indices {
                 let doc = documents[index]
-                guard doc.root[child: "head"]?[child: "base"] == nil else { continue }
+                guard doc.root[child: .head]?[child: .base] == nil else { continue }
                 copy.documents[index].root.rewriteLinks { redirect($0, from: doc.path) }
             }
             for index in resources.indices where resources[index].mediaType.isStylesheet {

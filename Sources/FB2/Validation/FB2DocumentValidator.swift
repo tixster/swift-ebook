@@ -8,14 +8,14 @@ enum FB2DocumentValidator {
     ) -> (binaries: [[UInt8]: PublicationXML.Element], diagnostics: [FB2.Diagnostic]) {
         var binaries: [[UInt8]: PublicationXML.Element] = [:]
         var diagnostics: [FB2.Diagnostic] = []
-        for (index, binary) in root.all("binary").enumerated() {
+        for (index, binary) in root.all(.binary).enumerated() {
             let path = "/FictionBook/binary[\(index + 1)]"
-            let id = binary.attributes["id"]
+            let id = binary.attributes[.id]
             if let id, !id.isEmpty, binaries[Array(id.utf8)] == nil {
                 binaries[Array(id.utf8)] = binary
             }
             if validating,
-                id?.isEmpty != false || binary.attributes["content-type"] == nil
+                id?.isEmpty != false || binary.attributes[.contentType] == nil
                     || !streamBinary(binary, consume: { _ in })
             {
                 diagnostics.append(FB2.Diagnostic(code: .invalidBinary, path: path, reference: id))
@@ -72,7 +72,7 @@ enum FB2DocumentValidator {
     }
 
     static func images(in element: PublicationXML.Element) -> [PublicationXML.Element] {
-        if element.isFB2("image") { return [element] }
+        if element.isFB2(.image) { return [element] }
         return element.elements.flatMap { images(in: $0) }
     }
 

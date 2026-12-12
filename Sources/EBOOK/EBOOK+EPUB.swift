@@ -60,8 +60,8 @@ extension EBOOK {
                 if editable {
                     let root = try Element.parse(data)
                     let title =
-                        labels[path] ?? root[child: "head"]?[child: "title"]?.text
-                        ?? root[child: "title"]?.text ?? resource.id
+                        labels[path] ?? root[child: .head]?[child: .title]?.text
+                        ?? root[child: .title]?.text ?? resource.id
                     documents.append(
                         .init(
                             id: resource.id,
@@ -231,14 +231,14 @@ extension EBOOK {
         guard mediaType == .xhtml else { return [] }
         var flags: Set<ManifestProperty> = []
         for element in root.descendants() {
-            switch element.localName {
-            case "svg": flags.insert(.svg)
-            case "math": flags.insert(.mathML)
-            case "script", "form": flags.insert(.scripted)
+            switch element.tag {
+            case .svg: flags.insert(.svg)
+            case .math: flags.insert(.mathML)
+            case .script, .form: flags.insert(.scripted)
             default: break
             }
             if element.attributes.keys.contains(where: { $0.hasPrefix("on") }) { flags.insert(.scripted) }
-            for key in ["src", "poster", "data"] {
+            for key in [MarkupAttribute.src, .poster, .data] {
                 if let location = element.attributes[key], location.hasPrefix("https:") || location.hasPrefix("http:") {
                     flags.insert(.remoteResources)
                 }
@@ -283,10 +283,10 @@ extension EBOOK {
                     .element(
                         Element(
                             "navPoint",
-                            attributes: ["id": "ebook-nav-\(count)", "playOrder": String(count)],
+                            attributes: [MarkupAttribute.id.rawValue: "ebook-nav-\(count)", "playOrder": String(count)],
                             children: [
                                 .element(Element("navLabel", children: [.element(Element("text", text: item.title))])),
-                                .element(Element("content", attributes: ["src": relative(target)])),
+                                .element(Element("content", attributes: [MarkupAttribute.src.rawValue: relative(target)])),
                             ] + item.children.flatMap(point)
                         )
                     )
@@ -296,11 +296,11 @@ extension EBOOK {
                 items.map { ($0.target == nil ? 0 : 1) + depth($0.children) }.max() ?? 0
             }
             let head = Element(
-                "head",
+                .head,
                 children: [
                     ("dtb:uid", identifier), ("dtb:depth", String(depth(items))),
                     ("dtb:totalPageCount", "0"), ("dtb:maxPageNumber", "0"),
-                ].map { name, value in .element(Element("meta", attributes: ["name": name, "content": value])) }
+                ].map { name, value in .element(Element(.meta, attributes: [.name: name, .content: value])) }
             )
             let title = Element("docTitle", children: [.element(Element("text", text: metadata.title ?? "Contents"))])
             return Element(
@@ -313,21 +313,21 @@ extension EBOOK {
         }
         func list(_ items: [NavigationItem]) -> Element {
             Element(
-                "ol",
+                .ol,
                 children: items.map { item in
                     let label =
-                        item.target.map { Element("a", text: item.title, attributes: ["href": relative($0)]) }
-                        ?? Element("span", text: item.title)
+                        item.target.map { Element(.a, text: item.title, attributes: [.href: relative($0)]) }
+                        ?? Element(.span, text: item.title)
                     let nested = item.children.isEmpty ? [] : [list(item.children)]
-                    return .element(Element("li", children: ([label] + nested).map(Node.element)))
+                    return .element(Element(.li, children: ([label] + nested).map(Node.element)))
                 }
             )
         }
         let generated = Element(
-            "nav",
-            attributes: ["epub:type": "toc"],
+            .nav,
+            attributes: [MarkupAttribute.epubType.rawValue: "toc"],
             children: [
-                .element(Element("h1", text: metadata.title ?? "Contents")), .element(list(items)),
+                .element(Element(.h1, text: metadata.title ?? "Contents")), .element(list(items)),
             ]
         )
         return Document(

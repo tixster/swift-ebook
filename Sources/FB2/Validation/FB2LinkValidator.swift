@@ -15,11 +15,11 @@ enum FB2LinkValidator {
         var path = [root.localName]
 
         func visit(_ element: PublicationXML.Element, path: inout [String]) {
-            if let id = element.attributes["id"] ?? element.attributes["xml:id"] {
+            if let id = element.attributes[.id] ?? element.attributes[.xmlID] {
                 ids.insert(Array(id.utf8))
             }
-            if element.matches("a", in: FB2TextMarkup.namespace),
-                let href = element.attribute("href", in: xlink), href.hasPrefix("#")
+            if element.matches(.a, in: FB2TextMarkup.namespace),
+                let href = element.attribute(.href, in: xlink), href.hasPrefix("#")
             {
                 links.append(("/" + path.joined(separator: "/"), href))
             }

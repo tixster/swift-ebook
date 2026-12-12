@@ -170,7 +170,7 @@ extension EPUB {
                 name: "link",
                 namespace: EPUBMetadataMarkup.opf,
                 attributes: attributes.merging([
-                    "href": href, "rel": relationships.joined(separator: " "),
+                    MarkupAttribute.href.rawValue: href, "rel": relationships.joined(separator: " "),
                 ]) { _, value in value }
             )
         }
@@ -183,8 +183,8 @@ extension EPUB {
             if namespace == EPUBMetadataMarkup.opf {
                 if localName == "link" { return .link }
                 if localName == "meta" {
-                    if let property = attributes["property"] { return .property(property) }
-                    if let name = attributes["name"] { return .legacy(name) }
+                    if let property = attributes[.property] { return .property(property) }
+                    if let name = attributes[.name] { return .legacy(name) }
                 }
             }
             return .element
@@ -200,17 +200,17 @@ extension EPUB {
         }
 
         public var value: String {
-            if case .legacy = kind { return attributes["content"] ?? "" }
+            if case .legacy = kind { return attributes[.content] ?? "" }
             return text
         }
 
         public var link: Link? {
-            guard kind == .link, let href = attributes["href"] else { return nil }
+            guard kind == .link, let href = attributes[.href] else { return nil }
             return Link(
                 href: href,
-                relationships: tokens(attributes["rel"]),
-                mediaType: attributes["media-type"],
-                properties: tokens(attributes["properties"]),
+                relationships: tokens(attributes[.rel]),
+                mediaType: attributes[.mediaType],
+                properties: tokens(attributes[.properties]),
                 refines: refines
             )
         }
@@ -219,10 +219,10 @@ extension EPUB {
             value?.split(whereSeparator: \.isWhitespace).map(String.init) ?? []
         }
 
-        public var id: String? { attributes["id"] }
-        public var language: String? { attributes["xml:lang"] }
-        public var refines: String? { attributes["refines"] }
-        public var scheme: String? { attributes["scheme"] }
+        public var id: String? { attributes[.id] }
+        public var language: String? { attributes[.xmlLang] }
+        public var refines: String? { attributes[.refines] }
+        public var scheme: String? { attributes[.scheme] }
     }
 
     public struct PackageMetadata: Equatable, Sendable {

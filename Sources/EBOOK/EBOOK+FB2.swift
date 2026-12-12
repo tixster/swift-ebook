@@ -13,16 +13,16 @@ extension EBOOK {
         let metadata = FB2.publicationMetadata(in: root)
         let usedIDs = Set(book.resources.map(\.id))
         var documentIDs = usedIDs
-        let nativeChapters = root.all("body", in: XMLNamespace.fictionBook).enumerated().flatMap { bodyIndex, rawBody in
+        let nativeChapters = root.all(.body, in: XMLNamespace.fictionBook).enumerated().flatMap { bodyIndex, rawBody in
             let body = Element(rawBody, standalone: true)
-            let sections = body.elements.filter { $0.localName == "section" }
-            let preamble = body.children.filter { $0.element?.localName != "section" }
-            let fallback = body[child: "title"]?.text ?? body.attributes["name"] ?? metadata.title
+            let sections = body.elements.filter { $0.tag == .section }
+            let preamble = body.children.filter { $0.element?.tag != .section }
+            let fallback = body[child: .title]?.text ?? body.attributes[.name] ?? metadata.title
             let readingOrder: ReadingOrder = bodyIndex == 0 ? .linear : .nonLinear
             return sections.enumerated().map { index, section -> Document in
                 let rawID = section.id.flatMap { PublicationXML.isNCName($0) ? $0 : nil }
                 let id = Self.allocateID(rawID ?? "chapter-\(bodyIndex + 1)-\(index + 1)", used: &documentIDs)
-                let title = section[child: "title"]?.text ?? (index == 0 ? fallback : nil) ?? "Chapter \(index + 1)"
+                let title = section[child: .title]?.text ?? (index == 0 ? fallback : nil) ?? "Chapter \(index + 1)"
                 var fragment = body
                 fragment.children = (index == 0 ? preamble : []) + [.element(section)]
                 return Document(id: id, title: title, readingOrder: readingOrder, root: fragment)
@@ -59,8 +59,8 @@ extension EBOOK {
         let cover = root.first("description", in: XMLNamespace.fictionBook)?
             .first("title-info", in: XMLNamespace.fictionBook)?
             .first("coverpage", in: XMLNamespace.fictionBook)?
-            .first("image", in: XMLNamespace.fictionBook)?
-            .attribute("href", in: XMLNamespace.xlink)
+            .first(.image, in: XMLNamespace.fictionBook)?
+            .attribute(.href, in: XMLNamespace.xlink)
             .flatMap(Self.fragmentID)
 
         let contentImport = FB2ContentImport(chapters: nativeChapters, resources: resources)
@@ -88,17 +88,17 @@ extension EBOOK {
         let bodies = try conversion.bodies(for: documents)
         let assets = conversion.binaries.map { id, asset, data in
             Element(
-                "binary",
+                .binary,
                 text: data.base64EncodedString(),
                 attributes: [
-                    "id": id, "content-type": asset.mediaType.rawValue,
+                    MarkupAttribute.id.rawValue: id, "content-type": asset.mediaType.rawValue,
                 ]
             )
         }
         let styles = resources.compactMap { asset -> Element? in
             guard asset.mediaType == .css, case let .file(_, data) = asset.source else { return nil }
             return Element(
-                "stylesheet",
+                .stylesheet,
                 text: String(decoding: data, as: UTF8.self),
                 attributes: ["type": asset.mediaType.rawValue]
             )

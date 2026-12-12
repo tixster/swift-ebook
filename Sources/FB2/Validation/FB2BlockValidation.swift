@@ -10,13 +10,13 @@ enum FB2BlockValidation {
         // Swift strings compare canonically equivalent spellings as equal. XML IDs use exact characters.
         var identifiers: [[UInt8]: Bool] = [:]
         func visit(_ element: Element, parent: String?, path: String) {
-            let isBinary = parent == "FictionBook" && element.matches("binary", in: FB2TextMarkup.namespace)
+            let isBinary = parent == "FictionBook" && element.matches(.binary, in: FB2TextMarkup.namespace)
             let attributes = element.attributes
-            for attribute in ["id", "xml:id"] {
+            for attribute in MarkupAttribute.identifiers {
                 guard let id = attributes[attribute],
-                    element.namespace == FB2TextMarkup.namespace || attribute == "xml:id"
+                    element.namespace == FB2TextMarkup.namespace || attribute == .xmlID
                 else { continue }
-                let indexedBinaryID = isBinary && attribute == "id"
+                let indexedBinaryID = isBinary && attribute == .id
                 let normalized = FB2BlockMarkup.trimXMLWhitespace(id)
                 guard !normalized.isEmpty else { continue }
                 let key = Array(normalized.utf8)
@@ -57,11 +57,11 @@ enum FB2BlockValidation {
     }
 
     private struct Group {
-        let names: Set<String>
+        let names: Set<MarkupTag>
         let minimum: Int
         let maximum: Int?
 
-        init(_ names: Set<String>, minimum: Int = 0, maximum: Int? = nil) {
+        init(_ names: Set<MarkupTag>, minimum: Int = 0, maximum: Int? = nil) {
             self.names = names
             self.minimum = minimum
             self.maximum = maximum
@@ -69,22 +69,22 @@ enum FB2BlockValidation {
     }
 
     private static func groups(for name: String, parent: String?) -> [Group]? {
-        switch name {
-        case "poem":
+        switch MarkupTag(rawValue: name) {
+        case .poem:
             [
-                .init(["title"], maximum: 1), .init(["epigraph"]), .init(["subtitle", "stanza"], minimum: 1),
-                .init(["text-author"]), .init(["date"], maximum: 1),
+                .init([.title], maximum: 1), .init([.epigraph]), .init([.subtitle, .stanza], minimum: 1),
+                .init([.textAuthor]), .init([.date], maximum: 1),
             ]
-        case "stanza":
+        case .stanza:
             [
-                .init(["title"], maximum: 1), .init(["subtitle"], maximum: 1), .init(["v"], minimum: 1),
+                .init([.title], maximum: 1), .init([.subtitle], maximum: 1), .init([.v], minimum: 1),
             ]
-        case "cite": [.init(["p", "poem", "subtitle", "table", "empty-line"]), .init(["text-author"])]
-        case "epigraph": [.init(["p", "poem", "cite", "empty-line"]), .init(["text-author"])]
-        case "table": [.init(["tr"], minimum: 1)]
-        case "tr": [.init(["td", "th"], minimum: 1)]
-        case "title" where ["body", "section", "poem", "stanza"].contains(parent ?? ""): [.init(["p", "empty-line"])]
-        case "annotation", "history": [.init(["p", "poem", "cite", "subtitle", "table", "empty-line"])]
+        case .cite: [.init([.p, .poem, .subtitle, .table, .emptyLine]), .init([.textAuthor])]
+        case .epigraph: [.init([.p, .poem, .cite, .emptyLine]), .init([.textAuthor])]
+        case .table: [.init([.tr], minimum: 1)]
+        case .tr: [.init([.td, .th], minimum: 1)]
+        case .title where [.body, .section, .poem, .stanza].contains(MarkupTag(rawValue: parent ?? "")): [.init([.p, .emptyLine])]
+        case .annotation, .history: [.init([.p, .poem, .cite, .subtitle, .table, .emptyLine])]
         default: nil
         }
     }
@@ -100,7 +100,7 @@ enum FB2BlockValidation {
         for group in groups {
             // Use the namespace as well as the local name when matching a child.
             let matching = children.prefix { child in
-                child.namespace == FB2TextMarkup.namespace && group.names.contains(child.localName)
+                child.namespace == FB2TextMarkup.namespace && group.names.contains(child.tag)
             }
             guard matching.count >= group.minimum, group.maximum.map({ matching.count <= $0 }) ?? true else {
                 return false
@@ -112,21 +112,21 @@ enum FB2BlockValidation {
 
     private static func invalidAttributes(of element: Element, parent: String?) -> [String] {
         let attributes = element.attributes
-        switch element.localName {
-        case "stylesheet" where parent == "FictionBook":
-            return attributes["type"] == nil ? ["type"] : []
-        case "tr", "th", "td":
+        switch element.tag {
+        case .stylesheet where parent == "FictionBook":
+            return attributes[.type] == nil ? ["type"] : []
+        case .tr, .th, .td:
             var invalid: [String] = []
-            if let value = attributes["align"], FB2BlockMarkup.alignment(value) == nil { invalid.append("align") }
-            if let value = attributes["valign"], FB2BlockMarkup.verticalAlignment(value) == nil {
+            if let value = attributes[.align], FB2BlockMarkup.alignment(value) == nil { invalid.append("align") }
+            if let value = attributes[.valign], FB2BlockMarkup.verticalAlignment(value) == nil {
                 invalid.append("valign")
             }
             for key in ["colspan", "rowspan"] {
                 if let value = attributes[key], FB2.Table.Span(rawValue: value) == nil { invalid.append(key) }
             }
             return invalid
-        case "date" where parent == "poem":
-            if let value = attributes["value"], !isDate(value) { return ["value"] }
+        case .date where parent == "poem":
+            if let value = attributes[.value], !isDate(value) { return ["value"] }
             return []
         default:
             return []

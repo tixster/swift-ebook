@@ -50,10 +50,10 @@ struct EPUBPackageWriter {
         if version == .epub2 {
             let namespace = XMLNamespace.ncx
             let navigation = try? PublicationXML(data: navigationData)
-            let head = navigation?.root.first("head", in: namespace)
+            let head = navigation?.root.first(.head, in: namespace)
             guard
-                head?.all("meta", in: namespace).contains(where: {
-                    $0.attributes["name"] == "dtb:uid" && $0.attributes["content"] == identifier
+                head?.all(.meta, in: namespace).contains(where: {
+                    $0.attributes[.name] == "dtb:uid" && $0.attributes[.content] == identifier
                 }) == true
             else { throw CreationError.invalidNavigation(navigationID) }
         }
@@ -161,21 +161,21 @@ struct EPUBPackageWriter {
             )
         }
         let spineAttributes =
-            attribute("toc", version == .epub2 ? navigationID : legacyNavigation?.id)
-            + attribute("page-progression-direction", pageProgressionDirection?.rawValue)
+            attribute(.toc, version == .epub2 ? navigationID : legacyNavigation?.id)
+            + attribute(.pageProgressionDirection, pageProgressionDirection?.rawValue)
         let spine = readingOrder.map { item in
-            let linear = item.isLinear ? "" : attribute("linear", "no")
+            let linear = item.isLinear ? "" : attribute(.linear, "no")
             return
-                "<itemref\(attribute("idref", item.resourceID))\(linear)\(properties(item.properties))/>"
+                "<itemref\(attribute(.idRef, item.resourceID))\(linear)\(properties(item.properties))/>"
         }.joined()
         let guideReferences = guide.map { reference in
-            "<reference" + attribute("type", reference.type) + attribute("title", reference.title)
-                + attribute("href", reference.href) + "/>"
+            "<reference" + attribute(.type, reference.type) + attribute(.title, reference.title)
+                + attribute(.href, reference.href) + "/>"
         }.joined()
         let guideXML = guideReferences.isEmpty ? "" : "<guide>\(guideReferences)</guide>"
         let package = """
             <?xml version="1.0" encoding="UTF-8"?>
-            <package xmlns="\(XMLNamespace.opf)" version="\(version.rawValue)"\(attribute("unique-identifier", packageID))\(attribute("prefix", version == .epub3 ? metadataPrefixes : nil))>
+            <package xmlns="\(XMLNamespace.opf)" version="\(version.rawValue)"\(attribute(.uniqueIdentifier, packageID))\(attribute(.prefix, version == .epub3 ? metadataPrefixes : nil))>
             \(metadata)<manifest>\(manifest)</manifest><spine\(spineAttributes)>\(spine)</spine>\(guideXML)\(collectionXML)
             </package>
             """
@@ -250,7 +250,7 @@ struct EPUBPackageWriter {
                 guard let url = URLComponents(string: href), url.host != nil,
                     let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http"
                 else {
-                    throw CreationError.invalidResource(id: asset.id, field: "href")
+                    throw CreationError.invalidResource(id: asset.id, field: MarkupAttribute.href.rawValue)
                 }
             }
             index[asset.id] = asset
@@ -301,7 +301,7 @@ struct EPUBPackageWriter {
     ) throws -> String {
         var value = """
             <metadata xmlns:dc="\(XMLNamespace.dublinCore)" xmlns:opf="\(XMLNamespace.opf)">
-            <dc:identifier\(attribute("id", packageID))>\(PublicationXML.escape(identifier))</dc:identifier>
+            <dc:identifier\(attribute(.id, packageID))>\(PublicationXML.escape(identifier))</dc:identifier>
             <dc:title>\(PublicationXML.escape(title))</dc:title><dc:language>\(PublicationXML.escape(language))</dc:language>
             """
         for name in authors {
@@ -311,7 +311,7 @@ struct EPUBPackageWriter {
             value += "<dc:creator>\(PublicationXML.escape(name))</dc:creator>"
         }
         if let coverImageID, version == .epub2 || !hasLegacyCover {
-            value += "<meta name=\"cover\"\(attribute("content", coverImageID))/>"
+            value += "<meta name=\"cover\"\(attribute(.content, coverImageID))/>"
         }
         if version == .epub3 {
             guard modifiedAt.timeIntervalSinceReferenceDate.isFinite else {
@@ -340,25 +340,25 @@ struct EPUBPackageWriter {
             if asset.id == navigationID { flags.append(EPUBManifestProperty.navigation) }
             if asset.id == coverImageID { flags.append(EPUBManifestProperty.coverImage) }
         }
-        return "<item" + attribute("id", asset.id) + attribute("href", href)
-            + attribute("media-type", asset.mediaType.rawValue)
-            + attribute("fallback", asset.fallbackID) + attribute("media-overlay", asset.mediaOverlayID)
-            + attribute("fallback-style", asset.fallbackStyleID)
-            + attribute("required-namespace", asset.requiredNamespace)
+        return "<item" + attribute(.id, asset.id) + attribute(.href, href)
+            + attribute(.mediaType, asset.mediaType.rawValue)
+            + attribute(.fallback, asset.fallbackID) + attribute(.mediaOverlay, asset.mediaOverlayID)
+            + attribute(.fallbackStyle, asset.fallbackStyleID)
+            + attribute(.requiredNamespace, asset.requiredNamespace)
             + attribute(
-                "required-modules",
+                .requiredModules,
                 asset.requiredModules.isEmpty ? nil : asset.requiredModules.joined(separator: ", ")
             )
             + properties(flags) + "/>"
     }
 
     private func properties(_ flags: [String]) -> String {
-        flags.isEmpty ? "" : attribute("properties", flags.joined(separator: " "))
+        flags.isEmpty ? "" : attribute(.properties, flags.joined(separator: " "))
     }
 
-    private func attribute(_ name: String, _ value: String?) -> String {
+    private func attribute(_ name: MarkupAttribute, _ value: String?) -> String {
         guard let value else { return "" }
-        return " \(name)=\"\(PublicationXML.escape(value, attribute: true))\""
+        return " \(name.rawValue)=\"\(PublicationXML.escape(value, attribute: true))\""
     }
 
     static func caseFold(_ name: String) -> String {

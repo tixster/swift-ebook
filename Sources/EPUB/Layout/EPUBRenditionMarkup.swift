@@ -38,11 +38,11 @@ struct EPUBRenditionMarkup {
     func readMetadata(_ elements: [PublicationXML.Element], diagnostics: inout [Diagnostic]) -> Rendition {
         var fields: [String: [String]] = [:]
         for element in elements {
-            guard let property = element.attributes["property"], let name = prefixes.localName(of: property),
+            guard let property = element.attributes[.property], let name = prefixes.localName(of: property),
                 ["layout", "orientation", "spread"].contains(name)
             else { continue }
             let context = "metadata/rendition:\(name)"
-            guard element.attributes["refines"] == nil, element.elements.isEmpty else {
+            guard element.attributes[.refines] == nil, element.elements.isEmpty else {
                 diagnostics.append(Diagnostic(code: .invalidRendition, context: context))
                 continue
             }

@@ -39,7 +39,7 @@ public struct FB2: Sendable {
     public var illustrators: [String] {
         access.withLock { _ in
             xml.root.first("description")?.all("custom-info").filter {
-                $0.attributes["info-type"] == CustomInfo.illustratorType
+                $0.attributes[.infoType] == CustomInfo.illustratorType
             }
             .map(\.text) ?? []
         }
@@ -48,7 +48,7 @@ public struct FB2: Sendable {
     public var resources: [Resource] {
         access.withLock { _ in
             binaries.values.compactMap { binary -> Resource? in
-                guard let id = binary.attributes["id"], let mediaType = binary.attributes["content-type"] else {
+                guard let id = binary.attributes[.id], let mediaType = binary.attributes[.contentType] else {
                     return nil
                 }
                 return Resource(id: id, mediaType: mediaType)
@@ -59,8 +59,8 @@ public struct FB2: Sendable {
     /// Embedded stylesheets in document order.
     public var stylesheets: [Stylesheet] {
         access.withLock { _ in
-            xml.root.all("stylesheet").compactMap { element in
-                element.attributes["type"].map { Stylesheet(mediaType: $0, content: element.text) }
+            xml.root.all(.stylesheet).compactMap { element in
+                element.attributes[.type].map { Stylesheet(mediaType: $0, content: element.text) }
             }
         }
     }
@@ -68,24 +68,32 @@ public struct FB2: Sendable {
     /// The original XLink references. A reference beginning with `#` names an embedded resource.
     public var coverImageReferences: [String] {
         access.withLock { _ in
-            (titleInfo?.first("coverpage")?.all("image") ?? []).compactMap(\.link)
+            (titleInfo?.first("coverpage")?.all(.image) ?? []).compactMap(\.link)
         }
     }
 
     /// Image links in the reading content, in document order.
     public var imageReferences: [String] {
         access.withLock { _ in
-            xml.root.all("body").flatMap { body in
+            xml.root.all(.body).flatMap { body in
                 FB2DocumentValidator.images(in: body).compactMap(\.link)
             }
+        }
+    }
+
+    /// Projects one native section into portable reading blocks.
+    public func blocks(in location: SectionLocation) throws -> [BookBlock] {
+        try access.withLock { _ in
+            guard let section = sectionElement(at: location) else { throw Failure.unknownSection(location) }
+            return section.bookBlocks(level: location.sectionIndices.count)
         }
     }
 
     /// Selects referenced binary images in a section, including nested sections.
     public func resources(matching filter: ResourceFilter, in chapterID: String) throws -> [PublicationResource] {
         let references = try access.withLock { _ -> [String] in
-            for body in xml.root.all("body") {
-                if let section = body.path(to: { $0.isFB2("section") && $0.matchesID(chapterID) })?.last {
+            for body in xml.root.all(.body) {
+                if let section = body.path(to: { $0.isFB2(.section) && $0.matchesID(chapterID) })?.last {
                     return FB2DocumentValidator.images(in: section).compactMap { $0.link.flatMap(FB2LinkValidator.fragment) }
                 }
             }
@@ -97,7 +105,7 @@ public struct FB2: Sendable {
     /// The main body and additional bodies, including notes, in document order.
     public var textBodies: [TextBody] {
         access.withLock { _ in
-            xml.root.all("body").enumerated().map { bodyIndex, body in
+            xml.root.all(.body).enumerated().map { bodyIndex, body in
                 TextBody(body, index: bodyIndex)
             }
         }
@@ -110,15 +118,15 @@ public struct FB2: Sendable {
     public func textSection(id: String) -> TextSection? {
         access.withLock { _ in
             func find(in container: PublicationXML.Element, at location: SectionLocation) -> TextSection? {
-                if container.isFB2("section") && container.matchesID(id) {
+                if container.isFB2(.section) && container.matchesID(id) {
                     return TextSection(container, location: location)
                 }
-                for (index, section) in container.all("section").enumerated() {
+                for (index, section) in container.all(.section).enumerated() {
                     if let match = find(in: section, at: location.appending(index)) { return match }
                 }
                 return nil
             }
-            return xml.root.all("body").enumerated().lazy.compactMap { index, body in
+            return xml.root.all(.body).enumerated().lazy.compactMap { index, body in
                 find(in: body, at: SectionLocation(bodyIndex: index, sectionIndices: []))
             }.first
         }
@@ -158,7 +166,7 @@ public struct FB2: Sendable {
     package var chapterIndex: [ChapterInfo] {
         access.withLock { _ in
             storage.chapters.enumerated().map { index, section in
-                ChapterInfo(id: section.attributes["id"], title: section.first("title")?.text, index: index)
+                ChapterInfo(id: section.attributes[.id], title: section.first(.title)?.text, index: index)
             }
         }
     }
@@ -191,7 +199,7 @@ public struct FB2: Sendable {
     public func attachment(id: String) throws -> Attachment {
         try access.withLock { _ in
             guard let binary = binaries[Array(id.utf8)] else { throw Failure.unknownResource(id) }
-            guard let mediaType = binary.attributes["content-type"],
+            guard let mediaType = binary.attributes[.contentType],
                 let data = FB2DocumentValidator.decodeBinary(binary)
             else {
                 throw Failure.invalidResource(id)
@@ -295,7 +303,7 @@ public struct FB2: Sendable {
         let access = AdaptiveLock(())
         let xml: PublicationXML
         let binaries: [[UInt8]: PublicationXML.Element]
-        lazy var chapters = xml.root.first("body")?.all("section") ?? []
+        lazy var chapters = xml.root.first(.body)?.all(.section) ?? []
 
         init(xml: PublicationXML, binaries: [[UInt8]: PublicationXML.Element]) {
             self.xml = xml
@@ -321,11 +329,11 @@ extension FB2 {
     private var titleElement: PublicationXML.Element? { titleInfo?.first("book-title") }
 
     private func sectionElement(at location: SectionLocation) -> PublicationXML.Element? {
-        let bodies = xml.root.all("body")
+        let bodies = xml.root.all(.body)
         guard bodies.indices.contains(location.bodyIndex), !location.sectionIndices.isEmpty else { return nil }
         var element = bodies[location.bodyIndex]
         for index in location.sectionIndices {
-            let sections = element.all("section")
+            let sections = element.all(.section)
             guard sections.indices.contains(index) else { return nil }
             element = sections[index]
         }
@@ -386,7 +394,7 @@ extension FB2 {
         ids: Set<[UInt8]>
     ) -> String? {
         guard element !== original, !ids.isEmpty else { return nil }
-        if let id = element.attributes["id"] ?? element.attributes["xml:id"], ids.contains(Array(id.utf8)) { return id }
+        if let id = element.attributes[.id] ?? element.attributes[.xmlID], ids.contains(Array(id.utf8)) { return id }
         return element.elements.lazy.compactMap { self.duplicateID(in: $0, excluding: original, ids: ids) }.first
     }
 }

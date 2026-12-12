@@ -102,7 +102,7 @@ package struct NoteRegistry {
         var ids: Set<String> = []
         var visitedNotes: Set<String> = []
         func add(_ attributes: [String: String]) {
-            for name in ["id", "xml:id"] {
+            for name in MarkupAttribute.identifiers {
                 if let id = attributes[name] { ids.insert(id) }
             }
         }

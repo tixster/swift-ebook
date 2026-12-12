@@ -24,7 +24,7 @@ extension FB2 {
             identifier: document?.first("id")?.text
         )
         metadata[.description] =
-            title?.first("annotation").map {
+            title?.first(.annotation).map {
                 [$0.fb2Children.map(\.text).joined(separator: "\n")]
             } ?? []
         let keywords =
@@ -34,7 +34,7 @@ extension FB2 {
         metadata[.subject] = (title?.all("genre").map(\.text) ?? []) + keywords
         metadata[.publisher] = publication?.first("publisher").map { [$0.text] } ?? []
         metadata[.date] =
-            title?.first("date").map { [$0.attributes["value"] ?? $0.text] }
+            title?.first(.date).map { [$0.attributes[.value] ?? $0.text] }
             ?? publication?.first("year").map { [$0.text] } ?? []
         metadata[.source] = document?.all("src-url").map(\.text) ?? []
         if let isbn = publication?.first("isbn")?.text, !isbn.isEmpty {
@@ -61,14 +61,14 @@ extension FB2 {
             }
         }
         for entry in description?.all("custom-info") ?? [] {
-            guard let name = entry.attributes["info-type"] else { continue }
+            guard let name = entry.attributes[.infoType] else { continue }
             if name == CustomInfo.illustratorType {
                 metadata.contributors.append(
                     .init(
                         name: entry.text,
                         roles: [.illustrator],
                         isCreator: false,
-                        language: entry.attributes["xml:lang"]
+                        language: entry.attributes[.xmlLang]
                     )
                 )
             } else if name.hasPrefix("dc:"), let field = PublicationMetadata.Field(rawValue: String(name.dropFirst(3)))
@@ -76,7 +76,7 @@ extension FB2 {
                 metadata[field].append(entry.text)
             } else {
                 var attributes = entry.attributes
-                attributes["info-type"] = nil
+                attributes[.infoType] = nil
                 metadata.additional.append(.init(name, value: entry.text, attributes: attributes))
             }
         }
