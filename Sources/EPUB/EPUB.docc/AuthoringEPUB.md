@@ -16,7 +16,6 @@ Complete XHTML documents keep their original headings.
 ## Use portable chapters and automatic resources
 
 ```swift
-import EBOOKCore
 import EPUB
 import Foundation
 
@@ -70,7 +69,6 @@ must supply their targets.
 ## Generate chapters, navigation, and a cover
 
 ```swift
-import EBOOKCore
 import EPUB
 import Foundation
 
@@ -195,7 +193,6 @@ and options as the builder in a single call. It generates package navigation,
 stylesheet links, and note targets from the supplied input.
 
 ```swift
-import EBOOKCore
 import EPUB
 import Foundation
 

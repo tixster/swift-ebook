@@ -1,4 +1,3 @@
-import EBOOKCore
 import FB2
 import Foundation
 import Testing

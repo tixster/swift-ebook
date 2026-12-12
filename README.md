@@ -59,8 +59,10 @@ targets: [
 ]
 ```
 
-Add the products that match the imports in each example. Use `EPUB` and
-`FB2` for format-specific work and `EBOOKCore` for shared types.
+Add the products that match the imports in each example. Each of `EBOOK`,
+`EPUB`, and `FB2` re-exports `EBOOKCore`, so a single import gives you shared
+types such as `BookChapter` and `RichText`. Use `EBOOKCore` directly when you
+only need the shared types.
 The optional `EPUBFontObfuscation` trait enables EPUB font obfuscation. See
 [EPUB layout, audio, and fonts](Sources/EPUB/EPUB.docc/LayoutAudioAndFonts.md)
 for setup and examples.
@@ -97,7 +99,6 @@ importing an entire publication into the editable model.
 
 ```swift
 import EPUB
-import EBOOKCore
 import Foundation
 
 let book = try EPUB(contentsOf: URL(fileURLWithPath: "novel.epub"))
@@ -246,7 +247,6 @@ let imported = try EBOOK(data: fb2ZIP, as: .fb2())
 ### Create EPUB chapters with formatting, notes, lists, and tables
 
 ```swift
-import EBOOKCore
 import EPUB
 
 let note = Note(id: "survey", blocks: [.init(content: [.text("Survey, 1924.")])])
@@ -263,7 +263,6 @@ let epub = try EPUB(version: .epub3, title: "Field Notes", language: .english,
 
 ```swift
 import EBOOK
-import EBOOKCore
 import EPUB
 import FB2
 import Foundation

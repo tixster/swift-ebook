@@ -14,7 +14,6 @@ the section has no title and may be absent from the reader's table of contents.
 ## Use portable chapters and automatic resources
 
 ```swift
-import EBOOKCore
 import FB2
 import Foundation
 
@@ -43,7 +42,6 @@ and audio, video and attachments appear as links with text labels. Use
 depends on the reading app. Lists become numbered or bulleted paragraphs.
 
 ```swift
-import EBOOKCore
 import FB2
 import Foundation
 
@@ -110,7 +108,6 @@ and stylesheets accept MIME constants such as `.png` and `.css`.
   complete FictionBook structure from another model.
 
 ```swift
-import EBOOKCore
 import FB2
 import Foundation
 

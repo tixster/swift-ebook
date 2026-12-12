@@ -1,4 +1,4 @@
-public import EBOOKCore
+@_exported public import EBOOKCore
 
 #if canImport(FoundationEssentials)
     public import FoundationEssentials

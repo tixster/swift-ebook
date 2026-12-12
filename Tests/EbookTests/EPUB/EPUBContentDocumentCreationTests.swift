@@ -1,4 +1,3 @@
-import EBOOKCore
 import EPUB
 import Foundation
 import Testing
