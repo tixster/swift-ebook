@@ -15,7 +15,10 @@ extension EBOOK {
         copy.documents.append(chapter)
         try copy.linkStylesheets(in: copy.documents.count - 1)
         try copy.resolveContent(in: copy.documents.count - 1)
-        if chapter.readingOrder == .linear, !copy.navigation.isEmpty {
+        if chapter.readingOrder == .linear {
+            if copy.navigation.isEmpty {
+                copy.navigation = defaultNavigation()
+            }
             let target = PublicationURL.href(for: chapter.path)
             copy.navigation.append(.init(title: chapter.title, target: target))
         }
@@ -30,16 +33,17 @@ extension EBOOK {
     ///   - readingOrder: Order or linearity of content in the publication.
     ///   - content: Content to store, in document order when supplied as an array.
     public func addingChapter(
-        id: String,
+        id: String? = nil,
         title: String,
         path: String? = nil,
         language: String? = nil,
         readingOrder: ReadingOrder = .linear,
         content: [Node] = []
     ) throws -> Self {
-        try addingChapter(
+        let resolvedID = id ?? assetRegistry().nextChapterID { path == nil ? $0 + ".xhtml" : nil }
+        return try addingChapter(
             .init(
-                id: id,
+                id: resolvedID,
                 title: title,
                 path: path,
                 language: language ?? metadata.language,
@@ -103,6 +107,7 @@ extension EBOOK {
     ///   - chapterID: ID of the chapter containing the target.
     ///   - elementID: ID of the element in the selected document.
     ///   - alternativeText: Text to use as an accessible alternative to the image.
+    ///   - attributes: Additional image attributes. The book generates the source URL.
     public func addingIllustration(
         id: String,
         data: Data,
@@ -170,6 +175,7 @@ extension EBOOK {
 
     /// - Parameters:
     ///   - resourceID: Manifest or resource ID used to find the target.
+    ///   - attributes: Cover image attributes. Nonempty attributes request an XHTML cover page in EPUB.
     public func settingCover(resourceID: String?, attributes: [String: String] = [:]) throws -> Self {
         if let resourceID {
             guard let resource = resources.first(where: { $0.id.utf8.elementsEqual(resourceID.utf8) }) else {

@@ -8,6 +8,20 @@ The builder and `PublicationMetadata` accept `LanguageTag` and
 `identifier: .isbn("9780306406157")`. Read the ordered values through
 `metadata.languageTags` and `metadata.publicationIdentifiers`.
 
+Omit the ID when creating a `BookChapter` or calling `addingChapter(title:blocks:)`
+to assign the first available `chapter-N` ID. An input chapter keeps its
+optional ID. The resulting book contains the resolved identifiers. Linear chapters
+get navigation entries and default to `chapter-N.xhtml`. You can also pass an
+`EPUB.XHTMLDocument` to `addingChapter` to keep its complete markup.
+
+Chapters built from blocks start with an `<h1>` containing the chapter title.
+An existing first heading keeps its text and level. Pass `includeTitleHeading: false`
+to skip the generated heading while keeping the EPUB table of contents entry.
+Complete XHTML documents keep their original headings.
+
+FB2 uses the first heading as the section title, or generates one from the
+chapter title by default. With `includeTitleHeading: false` and no leading heading,
+the section has no title and may be absent from the reader's table of contents.
 
 ## Register chapter resources
 

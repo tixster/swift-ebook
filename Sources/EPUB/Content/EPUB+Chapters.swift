@@ -21,16 +21,28 @@ extension EPUB {
         chapters: [BookChapter]
     ) throws {
         let builder = Builder(title: title, language: language, authors: authors, version: version)
-        for chapter in chapters { try builder.addChapter(chapter) }
+        for chapter in BookChapter.assigningIDs(chapters, path: XHTMLContentDocument.path) {
+            try builder.addChapter(chapter)
+        }
         self = try builder.build()
     }
 
-    public func addingChapter(id: String, title: String, @BookBlockBuilder blocks: () -> [BookBlock]) throws -> Self {
-        try addingChapter(id: id, title: title, blocks: blocks())
+    public func addingChapter(
+        id: String? = nil,
+        title: String,
+        includeTitleHeading: Bool = true,
+        @BookBlockBuilder blocks: () -> [BookBlock]
+    ) throws -> Self {
+        try addingChapter(id: id, title: title, includeTitleHeading: includeTitleHeading, blocks: blocks())
     }
 
-    public func addingChapter(id: String, title: String, blocks: [BookBlock]) throws -> Self {
-        try addingChapter(.init(id: id, title: title, blocks: blocks))
+    public func addingChapter(
+        id: String? = nil,
+        title: String,
+        includeTitleHeading: Bool = true,
+        blocks: [BookBlock]
+    ) throws -> Self {
+        try addingChapter(.init(id: id, title: title, includeTitleHeading: includeTitleHeading, blocks: blocks))
     }
 
     /// Appends a chapter to a copy, resolving images, attachments and notes.
@@ -117,8 +129,9 @@ extension EPUB {
         assets: BookAssets,
         version: Version
     ) throws -> XHTMLContentDocument {
-        var document = XHTMLContentDocument(id: input.id, title: input.title, contentBlocks: [])
-        let blocks = try assets.resolve(input, binary: false, players: version == .epub3)
+        let id = input.id ?? assets.nextChapterID(path: XHTMLContentDocument.path)
+        var document = XHTMLContentDocument(id: id, title: input.title, contentBlocks: [])
+        let blocks = try assets.resolve(input.displayBlocks, id: id, binary: false, players: version == .epub3)
         document.portableContent = try blocks.map { try xhtml($0, version: version) }
         return document
     }
@@ -171,7 +184,7 @@ extension EPUB {
 }
 
 extension EPUB.Builder {
-    private func registry() -> BookAssets {
+    func registry() -> BookAssets {
         let registry = BookAssets()
         for document in contentDocuments { registry.reserve(document.id, path: document.path) }
         for item in assets {
@@ -182,6 +195,8 @@ extension EPUB.Builder {
         }
         if let cover, cover.registeredID == nil { registry.reserve("cover-image", path: cover.path) }
         for overlay in mediaOverlays { registry.reserve(overlay.id) }
+        for id in EPUBMetadataMarkup.identifiers(in: additionalMetadata) { registry.reserve(id) }
+        for id in contributors.compactMap(\.id) + collections.compactMap(\.id) { registry.reserve(id) }
         return registry
     }
 
@@ -192,15 +207,21 @@ extension EPUB.Builder {
     }
 
     @discardableResult public func addChapter(
-        id: String,
+        id: String? = nil,
         title: String,
+        includeTitleHeading: Bool = true,
         @BookBlockBuilder blocks: () -> [BookBlock]
     ) throws -> Self {
-        try addChapter(id: id, title: title, blocks: blocks())
+        try addChapter(id: id, title: title, includeTitleHeading: includeTitleHeading, blocks: blocks())
     }
 
-    @discardableResult public func addChapter(id: String, title: String, blocks: [BookBlock]) throws -> Self {
-        try addChapter(.init(id: id, title: title, blocks: blocks))
+    @discardableResult public func addChapter(
+        id: String? = nil,
+        title: String,
+        includeTitleHeading: Bool = true,
+        blocks: [BookBlock]
+    ) throws -> Self {
+        try addChapter(.init(id: id, title: title, includeTitleHeading: includeTitleHeading, blocks: blocks))
     }
 
     @discardableResult public func addChapter(_ chapter: BookChapter) throws -> Self {
@@ -224,13 +245,18 @@ extension EPUB.Builder {
         let input = BookChapter(
             id: chapterID,
             title: contentDocuments[index].title,
+            includeTitleHeading: false,
             blocks: [
                 .image(data: data, mediaType: mediaType, alternativeText: alternativeText, attributes: attributes)
             ]
         )
         let image = try EPUB.content(input, assets: assets, version: version)
-        let previous = try EPUB.documentContent(contentDocuments[index], version: version)
-        contentDocuments[index].portableContent = previous + (image.portableContent ?? [])
+        if let source = contentDocuments[index].sourceDocument {
+            contentDocuments[index].sourceDocument = try source.appending(image.portableContent ?? [], version: version)
+        } else {
+            let previous = try EPUB.documentContent(contentDocuments[index], version: version)
+            contentDocuments[index].portableContent = previous + (image.portableContent ?? [])
+        }
         install(assets)
         return self
     }

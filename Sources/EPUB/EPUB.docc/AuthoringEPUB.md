@@ -8,6 +8,10 @@ supply another primary identifier, pass `identifier: .isbn("9780306406157")` or
 another `PublicationIdentifier` case. To add an identifier alongside the primary
 one, use `builder.addMetadata(.identifier(.issn("1046-8188")))`.
 
+Chapters built from blocks start with an `<h1>` containing the chapter title.
+An existing first heading keeps its text and level. Pass `includeTitleHeading: false`
+to skip the generated heading while keeping the EPUB table of contents entry.
+Complete XHTML documents keep their original headings.
 
 ## Use portable chapters and automatic resources
 
@@ -42,6 +46,26 @@ chapter links the stylesheet to current reading chapters and future
 chapters in this editing session. Reopening retains the links already
 written. For a builder, use `addStylesheet(css:)` for CSS content and
 `addStylesheet(_:)` for an existing URL.
+
+## Add complete XHTML documents
+
+```swift
+let page = try EPUB.XHTMLDocument(data: xhtmlData)
+let book = try EPUB(title: "Guide", language: .english, xhtmlDocuments: [page])
+let updated = try book.addingChapter(title: "Arrival", blocks: [.paragraph("Camp here.")])
+```
+
+The builder also accepts `addChapter(page)` and `addXHTML(page)`. For an
+existing package use `addingChapter(page)` or call `insertXHTML(document:at:)`
+with the desired position in an edit closure. The editor updates the
+manifest, spine and navigation. Automatic IDs skip occupied IDs and
+filenames, including archive files outside the manifest. For example,
+`chapter-1` maps to `text-chapter-1.xhtml` alongside the package document.
+
+Set `navigationLabel:` to override the document title. When there is no
+title, the first nonempty heading supplies the label, followed by a numbered
+fallback. Relative links inside the supplied XHTML are retained. The caller
+must supply their targets.
 
 ## Generate chapters, navigation, and a cover
 

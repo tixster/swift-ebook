@@ -2,14 +2,38 @@ public import Foundation
 
 /// A format-independent input for chapter creation.
 public struct BookChapter: Equatable, Sendable {
-    public var id: String
+    /// An omitted ID is assigned by the destination book when the chapter is added.
+    public var id: String?
     public var title: String
+    /// Insert the title before the content unless the first block is already a heading.
+    public var includeTitleHeading: Bool
     public var blocks: [BookBlock]
 
-    public init(id: String, title: String, blocks: [BookBlock]) {
+    public init(id: String? = nil, title: String, includeTitleHeading: Bool = true, blocks: [BookBlock]) {
         self.id = id
         self.title = title
+        self.includeTitleHeading = includeTitleHeading
         self.blocks = blocks
+    }
+
+    package var displayBlocks: [BookBlock] {
+        if case .heading = blocks.first { return blocks }
+        guard includeTitleHeading, title.contains(where: { !$0.isWhitespace }) else { return blocks }
+        return [.heading(title)] + blocks
+    }
+
+    /// Explicit IDs take precedence even when they occur later in the input array.
+    package static func assigningIDs(_ chapters: [Self], path: (String) -> String? = { _ in nil }) -> [Self] {
+        let registry = BookAssets()
+        for id in chapters.compactMap(\.id) { registry.reserve(id, path: path(id)) }
+        return chapters.map { chapter in
+            guard chapter.id == nil else { return chapter }
+            let id = registry.nextChapterID(path: path)
+            registry.reserve(id, path: path(id))
+            var resolved = chapter
+            resolved.id = id
+            return resolved
+        }
     }
 }
 
@@ -46,9 +70,26 @@ package final class BookAssets {
 
     package init() {}
 
+    /// Find a free manifest ID and its format-specific filename together.
+    package func nextChapterID(path: (String) -> String? = { _ in nil }) -> String {
+        var number = next["chapter", default: 1]
+        while true {
+            let id = "chapter-\(number)"
+            number += 1
+            if ids.contains(id) { continue }
+            if let file = path(id), paths.contains(file.folding(options: .caseInsensitive, locale: nil)) { continue }
+            next["chapter"] = number
+            return id
+        }
+    }
+
+    package func reservePath(_ path: String) {
+        paths.insert(path.folding(options: .caseInsensitive, locale: nil))
+    }
+
     package func reserve(_ id: String, path: String? = nil) {
         ids.insert(id)
-        if let path { paths.insert(path.folding(options: .caseInsensitive, locale: nil)) }
+        if let path { reservePath(path) }
     }
 
     package func include(_ id: String, path: String, type: PublicationMediaType, read: @escaping () throws -> Data) {
@@ -124,11 +165,11 @@ package final class BookAssets {
 
 extension BookAssets {
     /// Resolve embedded resources before the native writers handle markup and note numbering.
-    package func resolve(_ chapter: BookChapter, binary: Bool, players: Bool = true) throws -> [BookBlock] {
-        guard PublicationXML.isNCName(chapter.id) else { throw BookAssetError.invalidChapter(chapter.id) }
-        reserve(chapter.id)
+    package func resolve(_ blocks: [BookBlock], id: String, binary: Bool, players: Bool = true) throws -> [BookBlock] {
+        guard PublicationXML.isNCName(id) else { throw BookAssetError.invalidChapter(id) }
+        reserve(id)
         func href(_ data: Data, _ type: PublicationMediaType?, _ kind: Kind) throws -> String {
-            let item = try register(data, type: type, kind: kind, prefix: "\(chapter.id)-\(kind.rawValue)")
+            let item = try register(data, type: type, kind: kind, prefix: "\(id)-\(kind.rawValue)")
             return binary ? fragmentHref(item.id) : PublicationURL.href(for: item.path)
         }
         func resolveBlock(_ block: BookBlock) throws -> BookBlock {
@@ -163,6 +204,6 @@ extension BookAssets {
             default: return block
             }
         }
-        return try chapter.blocks.map(resolveBlock)
+        return try blocks.map(resolveBlock)
     }
 }

@@ -77,6 +77,9 @@ public struct EBOOK: Sendable {
         }
         public var root: Element
 
+        // Block authors choose the visible title independently of the navigation label.
+        var usesBodyTitle = false
+
         /// The XHTML body or the contents of the document's root for other markup.
         public var content: [Node] {
             get { root[child: .body]?.children ?? root.children }

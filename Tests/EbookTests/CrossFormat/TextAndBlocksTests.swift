@@ -147,8 +147,8 @@ func structuredSectionImagesRetainLinks() throws {
         .section(id: "part", blocks: [.heading("Part"), .image(source: "map.png", alternativeText: "Map")])
     ]
     let book = try EBOOK.Builder(title: "Book", authors: ["A"]).addChapter(id: "a", title: "A", blocks: blocks).build()
-    #expect(book.chapters.first?.blocks == blocks)
-    #expect(book.chapters.first?.blocks.first?.plainText == "Part\nMap")
+    #expect(book.chapters.first?.blocks == [.heading("A")] + blocks)
+    #expect(book.chapters.first?.blocks.last?.plainText == "Part\nMap")
 }
 
 @Test

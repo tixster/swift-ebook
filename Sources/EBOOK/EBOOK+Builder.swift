@@ -1,4 +1,5 @@
 public import EBOOKCore
+public import EPUB
 public import Foundation
 
 extension EBOOK {
@@ -86,7 +87,7 @@ extension EBOOK {
         ///   - content: Content to store, in document order when supplied as an array.
         @discardableResult
         public func addChapter(
-            id: String,
+            id: String? = nil,
             title: String,
             path: String? = nil,
             language: String? = nil,
@@ -135,6 +136,7 @@ extension EBOOK {
         ///   - chapterID: ID of the chapter containing the target.
         ///   - elementID: ID of the element in the selected document.
         ///   - alternativeText: Text to use as an accessible alternative to the image.
+        ///   - attributes: Additional image attributes. The book generates the source URL.
         @discardableResult
         public func addIllustration(
             id: String,
@@ -178,6 +180,7 @@ extension EBOOK {
 
         /// - Parameters:
         ///   - resourceID: Manifest or resource ID used to find the target.
+        ///   - attributes: Cover image attributes. Nonempty attributes request an XHTML cover page in EPUB.
         @discardableResult
         public func setCover(resourceID: String?, attributes: [String: String] = [:]) throws -> Self {
             book = try book.settingCover(resourceID: resourceID, attributes: attributes)
@@ -235,8 +238,42 @@ extension EBOOK {
         }
 
         @discardableResult
+        public func addChapter(
+            id: String? = nil,
+            title: String,
+            path: String? = nil,
+            language: String? = nil,
+            readingOrder: EBOOK.ReadingOrder = .linear,
+            includeTitleHeading: Bool = true,
+            blocks: [BookBlock]
+        ) throws -> Self {
+            book = try book.addingChapter(
+                id: id,
+                title: title,
+                path: path,
+                language: language,
+                readingOrder: readingOrder,
+                includeTitleHeading: includeTitleHeading,
+                blocks: blocks
+            )
+            return self
+        }
+
+        @discardableResult
         public func addChapter(_ chapter: BookChapter) throws -> Self {
             book = try book.addingChapter(chapter)
+            return self
+        }
+
+        @discardableResult
+        public func addChapter(
+            _ document: EPUB.XHTMLDocument,
+            id: String? = nil,
+            title: String? = nil,
+            path: String? = nil,
+            readingOrder: ReadingOrder = .linear
+        ) throws -> Self {
+            book = try book.addingChapter(document, id: id, title: title, path: path, readingOrder: readingOrder)
             return self
         }
 

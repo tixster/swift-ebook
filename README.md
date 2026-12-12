@@ -270,7 +270,7 @@ import Foundation
 
 func makeEditions(map: Data) throws -> (EBOOK, EPUB, FB2) {
     let chapters = [
-        BookChapter(id: "intro", title: "Introduction", blocks: [
+        BookChapter(title: "Introduction", blocks: [
             .paragraph("Follow the ridge."),
             .image(data: map, attributes: ["alt": "Trail map", "class": "wide"])
         ])
@@ -287,6 +287,34 @@ They return a new value. The native methods edit the selected EPUB package
 or FictionBook XML directly. Each builder also accepts `addChapter(_:)` and
 `addChapter(id:title:blocks:)`. Use `addingIllustration(data:to:)` to append
 an image to an existing chapter.
+
+Omit the chapter ID to allocate the first free `chapter-1`, `chapter-2`, and so on.
+A `BookChapter` input has an optional `id`. Read the assigned ID from the resulting
+book. Explicit chapter IDs in an array are reserved before automatic IDs.
+
+Chapters built from blocks start with an `<h1>` containing the chapter title.
+An existing first heading keeps its text and level. Pass `includeTitleHeading: false`
+to skip the generated heading while keeping the EPUB table of contents entry.
+Complete XHTML documents keep their original headings.
+
+FB2 uses the first heading as the section title, or generates one from the
+chapter title by default. With `includeTitleHeading: false` and no leading heading,
+the section has no title and may be absent from the reader's table of contents.
+
+### Add complete XHTML documents
+
+```swift
+let page = try EPUB.XHTMLDocument(data: xhtmlData)
+let epub = try EPUB(title: "Guide", language: "en", xhtmlDocuments: [page])
+let updated = try epub.addingChapter(title: "Arrival", blocks: [.paragraph("Camp here.")])
+```
+
+`EPUB.Builder.addChapter(page)`, `epub.addingChapter(page)` and
+`editor.insertXHTML(document: page)` generate the file path and update the
+manifest, reading order and table of contents. The label comes from the
+XHTML title, the first nonempty heading or the chapter number. Pass
+`navigationLabel:` to override it. The original XHTML links are preserved,
+so supply any referenced files separately.
 
 ### Add resources without a builder
 

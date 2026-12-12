@@ -23,6 +23,7 @@ extension EBOOK.Document {
         path: String? = nil,
         language: String? = nil,
         readingOrder: EBOOK.ReadingOrder = .linear,
+        includeTitleHeading: Bool = true,
         blocks: [BookBlock]
     ) throws {
         self.init(
@@ -31,8 +32,11 @@ extension EBOOK.Document {
             path: path,
             language: language,
             readingOrder: readingOrder,
-            content: try BlockWriter.nodes(blocks)
+            content: try BlockWriter.nodes(
+                BookChapter(title: title, includeTitleHeading: includeTitleHeading, blocks: blocks).displayBlocks
+            )
         )
+        usesBodyTitle = true
     }
 
     /// A semantic projection of the current content, including nested sections and inline formatting.
@@ -49,30 +53,36 @@ extension EBOOK.Document {
 
 extension EBOOK {
     public func addingChapter(
-        id: String,
+        id: String? = nil,
         title: String,
         path: String? = nil,
         language: String? = nil,
         readingOrder: EBOOK.ReadingOrder = .linear,
+        includeTitleHeading: Bool = true,
         blocks: [BookBlock]
     ) throws -> Self {
-        try addingChapter(
-            id: id,
-            title: title,
-            path: path,
-            language: language,
-            readingOrder: readingOrder,
-            content: BlockWriter.nodes(blocks)
+        let id = id ?? assetRegistry().nextChapterID { path == nil ? $0 + ".xhtml" : nil }
+        return try addingChapter(
+            Document(
+                id: id,
+                title: title,
+                path: path,
+                language: language ?? metadata.language,
+                readingOrder: readingOrder,
+                includeTitleHeading: includeTitleHeading,
+                blocks: blocks
+            )
         )
     }
 
     /// Authors a chapter using expressions, loops and conditionals.
     public func addingChapter(
-        id: String,
+        id: String? = nil,
         title: String,
         path: String? = nil,
         language: String? = nil,
         readingOrder: EBOOK.ReadingOrder = .linear,
+        includeTitleHeading: Bool = true,
         @BookBlockBuilder blocks: () -> [BookBlock]
     ) throws -> Self {
         try addingChapter(
@@ -81,39 +91,22 @@ extension EBOOK {
             path: path,
             language: language,
             readingOrder: readingOrder,
+            includeTitleHeading: includeTitleHeading,
             blocks: blocks()
         )
     }
 }
 
 extension EBOOK.Builder {
-    @discardableResult
-    public func addChapter(
-        id: String,
-        title: String,
-        path: String? = nil,
-        language: String? = nil,
-        readingOrder: EBOOK.ReadingOrder = .linear,
-        blocks: [BookBlock]
-    ) throws -> Self {
-        try addChapter(
-            id: id,
-            title: title,
-            path: path,
-            language: language,
-            readingOrder: readingOrder,
-            content: BlockWriter.nodes(blocks)
-        )
-    }
-
     /// Authors a chapter using expressions, loops and conditionals.
     @discardableResult
     public func addChapter(
-        id: String,
+        id: String? = nil,
         title: String,
         path: String? = nil,
         language: String? = nil,
         readingOrder: EBOOK.ReadingOrder = .linear,
+        includeTitleHeading: Bool = true,
         @BookBlockBuilder blocks: () -> [BookBlock]
     ) throws -> Self {
         try addChapter(
@@ -122,6 +115,7 @@ extension EBOOK.Builder {
             path: path,
             language: language,
             readingOrder: readingOrder,
+            includeTitleHeading: includeTitleHeading,
             blocks: blocks()
         )
     }

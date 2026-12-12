@@ -98,11 +98,26 @@ extension EPUB {
         /// - Parameters:
         ///   - id: Identifier used to address this item.
         ///   - title: Title of the publication or content item.
-        ///   - blocks: Content blocks in reading order.
+        ///   - includeTitleHeading: Insert the title unless the first block is a heading.
+        ///   - blocks: Text blocks in reading order.
         ///   - isLinear: Whether the document belongs to the main reading order.
         @discardableResult
-        public func addContentDocument(id: String, title: String, blocks: [TextBlock], isLinear: Bool = true) -> Self {
-            addContentDocument(.init(id: id, title: title, blocks: blocks, isLinear: isLinear))
+        public func addContentDocument(
+            id: String? = nil,
+            title: String,
+            includeTitleHeading: Bool = true,
+            blocks: [TextBlock],
+            isLinear: Bool = true
+        ) -> Self {
+            addContentDocument(
+                .init(
+                    id: id ?? registry().nextChapterID(path: XHTMLContentDocument.path),
+                    title: title,
+                    includeTitleHeading: includeTitleHeading,
+                    blocks: blocks,
+                    isLinear: isLinear
+                )
+            )
         }
 
         /// - Parameters:

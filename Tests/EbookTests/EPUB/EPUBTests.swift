@@ -384,3 +384,17 @@ private func makeEPUB(
     #expect(original.contains("href=\"../styles/style-1.css\""))
     #expect(try reopened.tableOfContents().first?.children.first?.title == "Первая глава")
 }
+
+@Test func autoChapterIDSkipsUnlistedFilesAndMetadataInNestedPackage() throws {
+    let source = try EPUB(
+        data: makeEPUB(
+            opf: package.replacingOccurrences(of: "main-title", with: "chapter-1"),
+            extras: [("OPS/text-chapter-2.xhtml", "unlisted")]
+        )
+    )
+    let book = try source.addingChapter(title: "Next", blocks: [.paragraph("Start")])
+    #expect(
+        book.resources.first(where: { $0.id == "chapter-3" })?.location == .archive(path: "OPS/text-chapter-3.xhtml")
+    )
+    #expect(try book.tableOfContents().last?.title == "Next")
+}

@@ -9,16 +9,26 @@ extension FB2 {
 
     public init(title: String, language: String, authors: [Author], chapters: [BookChapter]) throws {
         let builder = Builder(title: title, language: language, authors: authors)
-        for chapter in chapters { try builder.addChapter(chapter) }
+        for chapter in BookChapter.assigningIDs(chapters) { try builder.addChapter(chapter) }
         self = try builder.build()
     }
 
-    public func addingChapter(id: String, title: String, @BookBlockBuilder blocks: () -> [BookBlock]) throws -> Self {
-        try addingChapter(id: id, title: title, blocks: blocks())
+    public func addingChapter(
+        id: String? = nil,
+        title: String,
+        includeTitleHeading: Bool = true,
+        @BookBlockBuilder blocks: () -> [BookBlock]
+    ) throws -> Self {
+        try addingChapter(id: id, title: title, includeTitleHeading: includeTitleHeading, blocks: blocks())
     }
 
-    public func addingChapter(id: String, title: String, blocks: [BookBlock]) throws -> Self {
-        try addingChapter(.init(id: id, title: title, blocks: blocks))
+    public func addingChapter(
+        id: String? = nil,
+        title: String,
+        includeTitleHeading: Bool = true,
+        blocks: [BookBlock]
+    ) throws -> Self {
+        try addingChapter(.init(id: id, title: title, includeTitleHeading: includeTitleHeading, blocks: blocks))
     }
 
     /// Appends a chapter to a copy, resolving images, attachments and notes.
@@ -107,11 +117,20 @@ extension FB2 {
     }
 
     fileprivate static func section(_ chapter: BookChapter, assets: BookAssets) throws -> Section {
-        let blocks = try assets.resolve(chapter, binary: true)
-        return try section(id: chapter.id, title: chapter.title, blocks: blocks)
+        let id = chapter.id ?? assets.nextChapterID()
+        var blocks = try assets.resolve(chapter.displayBlocks, id: id, binary: true)
+        var title: String?
+        var formattedTitle: BlockTitle?
+        if case let .heading(level, text) = blocks.first {
+            guard (1...6).contains(level) else { throw RichTextError.invalidHeadingLevel(level) }
+            title = blocks.first?.plainText
+            formattedTitle = BlockTitle([.paragraph(.init(content: text))])
+            blocks.removeFirst()
+        }
+        return Section(id: id, title: title, content: try sectionContent(blocks), formattedTitle: formattedTitle)
     }
 
-    private static func section(id: String?, title: String?, blocks: [BookBlock]) throws -> Section {
+    private static func sectionContent(_ blocks: [BookBlock]) throws -> Section.Content {
         var sections: [Section] = []
         var prose: [Section.Block] = []
         func flush() {
@@ -122,14 +141,14 @@ extension FB2 {
         for block in blocks {
             if case let .section(anchor, children) = block {
                 flush()
-                sections.append(try section(id: anchor, title: nil, blocks: children))
+                sections.append(Section(id: anchor, content: try sectionContent(children)))
             } else {
                 prose += try nativeBlocks(block)
             }
         }
-        if sections.isEmpty { return .init(id: id, title: title, blocks: prose.isEmpty ? [.emptyLine] : prose) }
+        if sections.isEmpty { return .blocks(prose.isEmpty ? [.emptyLine] : prose) }
         flush()
-        return .init(id: id, title: title, content: .sections(sections))
+        return .sections(sections)
     }
 
     private static func nativeBlocks(_ block: BookBlock) throws -> [Section.Block] {
@@ -220,15 +239,21 @@ extension FB2.Builder {
     }
 
     @discardableResult public func addChapter(
-        id: String,
+        id: String? = nil,
         title: String,
+        includeTitleHeading: Bool = true,
         @BookBlockBuilder blocks: () -> [BookBlock]
     ) throws -> Self {
-        try addChapter(id: id, title: title, blocks: blocks())
+        try addChapter(id: id, title: title, includeTitleHeading: includeTitleHeading, blocks: blocks())
     }
 
-    @discardableResult public func addChapter(id: String, title: String, blocks: [BookBlock]) throws -> Self {
-        try addChapter(.init(id: id, title: title, blocks: blocks))
+    @discardableResult public func addChapter(
+        id: String? = nil,
+        title: String,
+        includeTitleHeading: Bool = true,
+        blocks: [BookBlock]
+    ) throws -> Self {
+        try addChapter(.init(id: id, title: title, includeTitleHeading: includeTitleHeading, blocks: blocks))
     }
 
     @discardableResult public func addChapter(_ chapter: BookChapter) throws -> Self {

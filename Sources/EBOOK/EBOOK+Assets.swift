@@ -6,11 +6,16 @@ extension EBOOK {
 
     public init(metadata: PublicationMetadata, chapters: [BookChapter]) throws {
         self.init(metadata: metadata)
-        for chapter in chapters { self = try addingChapter(chapter) }
+        for chapter in BookChapter.assigningIDs(chapters, path: { $0 + ".xhtml" }) { self = try addingChapter(chapter) }
     }
 
     public func addingChapter(_ chapter: BookChapter) throws -> Self {
-        try addingChapter(id: chapter.id, title: chapter.title, blocks: chapter.blocks)
+        try addingChapter(
+            id: chapter.id,
+            title: chapter.title,
+            includeTitleHeading: chapter.includeTitleHeading,
+            blocks: chapter.blocks
+        )
     }
 
     /// Returns a copy with an embedded file. Identical bytes of the same type share a resource.

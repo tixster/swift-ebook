@@ -1,10 +1,5 @@
 public import EBOOKCore
-
-#if canImport(FoundationEssentials)
-    public import FoundationEssentials
-#else
-    public import Foundation
-#endif
+public import Foundation
 
 extension EPUB {
     /// Local XHTML reading-order entries, including a cover page when it is in the spine.
@@ -49,6 +44,7 @@ extension EPUB {
         public let packagePath: String
         private let package: PublicationXML
         private let navigationPath: String?
+        private let archivePaths: [String]
         private let protectedPaths: Set<String>
         private let sharedPaths: Set<String>
         private var originalIdentifier: String?
@@ -61,12 +57,14 @@ extension EPUB {
             version: Version,
             packagePath: String,
             packageData: Data,
+            archivePaths: [String],
             navigationPath: String?,
             protectedPaths: Set<String>,
             sharedPaths: Set<String>
         ) throws {
             self.version = version
             self.packagePath = packagePath
+            self.archivePaths = archivePaths
             self.package = try PublicationXML(data: packageData)
             self.navigationPath = navigationPath
             self.protectedPaths = protectedPaths
@@ -226,12 +224,17 @@ extension EPUB {
         ///   - index: Zero-based position in the relevant ordered collection.
         @discardableResult
         public func insertXHTML(
-            id: String,
-            navigationLabel: String,
+            id: String? = nil,
+            navigationLabel: String? = nil,
             document: XHTMLDocument,
             isLinear: Bool = true,
             at index: Int? = nil
         ) throws -> Self {
+            let documents = xhtmlReadingOrderIDs
+            let index = index ?? documents.count
+            guard (0...documents.count).contains(index) else { throw Failure.invalidSpineIndex(index) }
+            let id = id ?? chapterRegistry().nextChapterID(path: XHTMLContentDocument.path)
+            let navigationLabel = navigationLabel ?? document.chapterTitle(number: index + 1)
             guard PublicationXML.isNCName(id) else { throw CreationError.invalidIdentifier(id) }
             if package.root.path(to: { $0.matchesID(id) }) != nil { throw CreationError.duplicateIdentifier(id) }
             try Self.requireValue(navigationLabel, field: "navigation label")
@@ -245,9 +248,6 @@ extension EPUB {
             guard !manifest.all("item", in: Self.opf).contains(where: { location(of: $0) == path }) else {
                 throw CreationError.duplicatePath(path)
             }
-            let documents = xhtmlReadingOrderIDs
-            let index = index ?? documents.count
-            guard (0...documents.count).contains(index) else { throw Failure.invalidSpineIndex(index) }
             let nextID = documents.indices.contains(index) ? documents[index] : nil
             let before = nextID.flatMap { id in spineItems.first { $0.attributes[.idRef] == id } }
             let nextPath = nextID.flatMap(xhtmlManifestItem).flatMap(location)
@@ -610,17 +610,25 @@ extension EPUB {
 }
 
 extension EPUB.Editor {
-    func registry(for book: EPUB) -> BookAssets {
+    private func chapterRegistry() -> BookAssets {
         let registry = BookAssets()
         func reserve(_ element: PublicationXML.Element) {
             if let id = element.attributes[.id] { registry.reserve(id) }
             for child in element.elements { reserve(child) }
         }
         reserve(package.root)
+        let directory = packagePath.dropLast(packagePath.reversed().prefix { $0 != "/" }.count)
+        for path in archivePaths + Array(newPaths) where !removed.contains(path) && path.hasPrefix(directory) {
+            registry.reservePath(String(path.dropFirst(directory.count)))
+        }
+        return registry
+    }
+
+    func registry(for book: EPUB) -> BookAssets {
+        let registry = chapterRegistry()
         for item in book.resources {
             guard case let .archive(path) = item.location else { continue }
             let relative = EPUBArchive.href(for: path, relativeTo: packagePath).removingPercentEncoding ?? path
-            registry.reserve(item.id, path: relative)
             if !protectedPaths.contains(path) {
                 registry.include(item.id, path: relative, type: item.publicationMediaType) {
                     try book.resourceData(id: item.id)

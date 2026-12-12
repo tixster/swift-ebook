@@ -138,22 +138,27 @@ final class FB2Projection {
         guard let links = documentLinks[document.path] else { throw EBOOK.Failure.invalidDocument(document.id) }
         let body = document.root[child: .body] ?? document.root
         let content: [Element]
-        var title = Element(.title, children: [.element(.init(.p, text: document.title))])
+        var titles =
+            document.usesBodyTitle ? [] : [Element(.title, children: [.element(.init(.p, text: document.title))])]
         switch document.mediaType {
         case .svg:
             warn(.unsupportedElement(document: document.path, name: "svg"))
             content = [.init(.p, text: body[child: .desc]?.text ?? body[child: .title]?.text ?? document.title)]
         default:
             var nodes = body.children
-            if let heading = takeTitle(from: &nodes, path: document.path, matching: document.title) {
-                title = heading
+            if let heading = takeTitle(
+                from: &nodes,
+                path: document.path,
+                matching: document.usesBodyTitle ? nil : document.title
+            ) {
+                titles = [heading]
             }
             content = sectionContent(nodes, from: document.path)
         }
         let sectionAttributes = [MarkupAttribute.id.rawValue: links.sectionID]
         // A section beginning with a block image needs prose or another allowed block after it.
         var section = content
-        let emitted = Set(([title] + content).flatMap { $0.descendants().compactMap(\.id) } + [links.sectionID])
+        let emitted = Set((titles + content).flatMap { $0.descendants().compactMap(\.id) } + [links.sectionID])
         for anchor in Set(links.anchors.values).subtracting(emitted).sorted() {
             let placeholder = Element(.p, attributes: [.id: anchor])
             if section.first?.tag == .section {
@@ -181,7 +186,7 @@ final class FB2Projection {
             return element
         }
         let contents = uniqueAnchors(
-            Element(.section, attributes: sectionAttributes, children: ([title] + section).map(Node.element))
+            Element(.section, attributes: sectionAttributes, children: (titles + section).map(Node.element))
         )
         return Element(.body, attributes: bodyAttributes, children: [.element(contents)])
     }

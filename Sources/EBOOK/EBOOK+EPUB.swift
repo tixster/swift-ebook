@@ -15,6 +15,26 @@ extension EPUB {
 }
 
 extension EBOOK {
+    /// Inserts complete XHTML and derives the chapter title from the document when omitted.
+    public func addingChapter(
+        _ document: EPUB.XHTMLDocument,
+        id: String? = nil,
+        title: String? = nil,
+        path: String? = nil,
+        readingOrder: ReadingOrder = .linear
+    ) throws -> Self {
+        let id = id ?? assetRegistry().nextChapterID { path == nil ? $0 + ".xhtml" : nil }
+        return try addingChapter(
+            Document(
+                id: id,
+                title: title ?? document.chapterTitle(number: chapters.count + 1),
+                path: path,
+                readingOrder: readingOrder,
+                root: Element.parse(document.data)
+            )
+        )
+    }
+
     /// Creates a `EBOOK` value.
     ///
     /// - Parameters:
@@ -271,7 +291,7 @@ extension EBOOK {
         return flags.sorted { $0.rawValue < $1.rawValue }
     }
 
-    private func defaultNavigation() -> [NavigationItem] {
+    func defaultNavigation() -> [NavigationItem] {
         documents.filter { $0.readingOrder == .linear }.map {
             .init(title: $0.title, target: PublicationURL.href(for: $0.path))
         }

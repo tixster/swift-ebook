@@ -18,19 +18,22 @@ extension EPUB {
         public let viewport: XHTMLViewport?
         fileprivate let includeTitleHeading: Bool
         var portableContent: [RichText]?
+        var sourceDocument: XHTMLDocument?
 
         /// Creates a `XHTMLContentDocument` value.
         ///
         /// - Parameters:
         ///   - id: XML ID used to derive the generated XHTML path.
         ///   - title: Title of the publication or content item.
-        ///   - blocks: Text blocks in order. A heading is generated from the title when the first block is not a heading.
+        ///   - includeTitleHeading: Insert the title unless the first block is a heading.
+        ///   - blocks: Text blocks in reading order.
         ///   - isLinear: Whether the document belongs to the main reading order.
         ///   - navigationLabel: Table of contents label. The document title is used when omitted.
         ///   - viewport: Dimensions to write to the XHTML viewport metadata. Passing nil omits that metadata.
         public init(
             id: String,
             title: String,
+            includeTitleHeading: Bool = true,
             blocks: [TextBlock],
             isLinear: Bool = true,
             navigationLabel: String? = nil,
@@ -41,7 +44,7 @@ extension EPUB {
                 title: title,
                 contentBlocks: blocks.map(XHTMLDocument.Block.text),
                 isLinear: isLinear,
-                includeTitleHeading: true,
+                includeTitleHeading: includeTitleHeading,
                 navigationLabel: navigationLabel,
                 viewport: viewport
             )
@@ -370,6 +373,7 @@ extension EPUB {
 
 extension EPUB {
     static func documentContent(_ document: XHTMLContentDocument, version: Version) throws -> [RichText] {
+        if document.sourceDocument != nil { return [] }
         if let content = document.portableContent { return content }
         let blocks = document.contentBlocks
         let content: [XHTMLDocument.Block] =
@@ -389,7 +393,10 @@ extension EPUB {
         stylesheets: [String],
         version: Version
     ) throws -> XHTMLDocument {
-        try XHTMLDocument(
+        if let source = document.sourceDocument {
+            return try source.linking(stylesheets: stylesheets)
+        }
+        return try XHTMLDocument(
             title: document.title,
             language: language,
             body: XHTMLTextMarkup.write(content, version: version),

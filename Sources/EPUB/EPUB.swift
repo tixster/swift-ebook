@@ -543,6 +543,7 @@ public struct EPUB: Sendable {
             guard !archive.contains(EPUBArchive.Path.signatures) else { throw Failure.signedPublication }
             return (
                 packageData: package.serialized(),
+                archivePaths: Array(archive.filePaths),
                 navigationPath: try navigationDocument.map(resourcePath(for:)),
                 sharedPaths: try sharedResourcePaths()
             )
@@ -551,6 +552,7 @@ public struct EPUB: Sendable {
             version: version,
             packagePath: packagePath,
             packageData: snapshot.packageData,
+            archivePaths: snapshot.archivePaths,
             navigationPath: snapshot.navigationPath,
             protectedPaths: Set(protections.keys),
             sharedPaths: snapshot.sharedPaths

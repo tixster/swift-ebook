@@ -179,6 +179,7 @@ func chapterImagesRegisterInReadingOrderAndExportToBothFormats() throws {
     #expect(book.resources.last?.source == .file(path: "images/route-image-2.jpg", data: jpeg))
     #expect(
         book.documents.first?.blocks == [
+            .heading("Route"),
             .paragraph("Before"),
             .image(source: "../../images/route-image-1.png", alternativeText: "Map"),
             .quote([.image(source: "../../images/route-image-2.jpg", alternativeText: "Peak")]),

@@ -2,6 +2,15 @@
 
 Build sections, notes, metadata, and embedded resources together.
 
+Omit the ID when creating a `BookChapter` or calling `addingChapter(title:blocks:)`
+to assign the first available `chapter-N` ID. An input chapter keeps its
+optional ID. The resulting book contains the resolved identifiers. The section
+title supplies the navigation label. FB2 stores sections in a single XML document.
+
+FB2 uses the first heading as the section title, or generates one from the
+chapter title by default. With `includeTitleHeading: false` and no leading heading,
+the section has no title and may be absent from the reader's table of contents.
+
 ## Use portable chapters and automatic resources
 
 ```swift
