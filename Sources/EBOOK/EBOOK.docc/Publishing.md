@@ -53,6 +53,46 @@ alternative text and captions use the `illustrations:` overload.
   Supply images with readable dimensions and no captions. The text chapters
   can still reflow. FB2 receives the images as sections.
 
+## Decorate chapter titles and scene breaks
+
+Use a bottom border to keep the line attached to each EPUB chapter title.
+The border follows the text color by default. Set the heading width to control
+the length of the line.
+
+```swift
+let theme = BookTheme().chapterTitle(
+    BookStyle().textAlignment(.center).width(.percent(60))
+        .margin(.horizontal, .auto).padding(.bottom, .em(0.5))
+        .borderBottom(width: .px(1), style: .solid)
+)
+
+let novel = try EBOOK.Builder(title: "Novel", authors: ["Alex"], language: .english)
+    .applyTheme(theme)
+    .addChapter(title: "Chapter 1", blocks: [
+        .paragraph("At sunrise we left."),
+        .separator(.text("* * *")),
+        .paragraph("By dusk we were home.")
+    ])
+    .build()
+```
+
+Use `.separator(.line)` or the equivalent `.separator` for a horizontal rule.
+EPUB uses an XHTML rule and Markdown uses `---`. FB2 uses a centered paragraph
+containing `────────────`. To choose other symbols, pass
+`.separator(.text("–––"))`. Text separators use a centered paragraph with no indent.
+
+When a linked theme or inline style gives the opening h1 a visible bottom
+border, Markdown adds `---` after the heading. FB2 adds a centered line of
+box-drawing characters as the last paragraph inside the title. Some readers
+may include this line in their contents list. EBOOK keeps it out of navigation
+labels on import. Only simple h1 rules and inline `border-bottom` declarations
+are considered for this conversion.
+
+For a centered ornament, pass image bytes to `.separator(.image(data: pngData))`
+in the EBOOK builder. The default width is 30%. Append `.width(.em(5))` to
+override it. FB2 readers vary in CSS support. Markdown preserves text and
+images but drops the layout styles.
+
 ## Combine distribution profiles
 
 ```swift

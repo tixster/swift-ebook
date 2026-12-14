@@ -115,9 +115,10 @@ extension EBOOK {
                 images[path] = "data:\(resource.mediaType.rawValue);base64," + bytes.base64EncodedString()
             }
         }
+        let borders = ChapterTitleBorders(self)
         var result = EBOOKMarkdown(
             chapters: chapters.map { doc in
-                doc.markdownChapter { src, base in
+                doc.markdownChapter(borders: borders) { src, base in
                     guard case let .local(file, _) = PublicationURL.linkDestination(src, relativeTo: base) else {
                         return src
                     }
@@ -204,9 +205,10 @@ extension EBOOK {
         for (index, chapter) in chapters.enumerated() {
             filenames[chapter.path] = "chapter-" + number(index + 1, width: width) + ".md"
         }
+        let borders = ChapterTitleBorders(book)
         for chapter in chapters {
             guard let filename = filenames[chapter.path] else { throw Failure.invalidDocument(chapter.id) }
-            let content = try chapter.markdownChapter(links: filenames, image: saveImage)
+            let content = try chapter.markdownChapter(borders: borders, links: filenames, image: saveImage)
             let text = EBOOKMarkdown(chapters: [content]).markdown()
             try Data(text.utf8).write(to: staging.appendingPathComponent(filename), options: .withoutOverwriting)
         }
@@ -216,6 +218,7 @@ extension EBOOK {
 
 extension EBOOK.Document {
     fileprivate func markdownChapter(
+        borders: ChapterTitleBorders,
         links: [String: String] = [:],
         image: (String, String) throws -> String
     ) rethrows -> EBOOKMarkdown.Chapter {
@@ -262,6 +265,9 @@ extension EBOOK.Document {
             title: title,
             content: try content.map { try convert($0, parent: bodyBase) }
         )
+        if borders.applies(to: self), let index = content.firstIndex(where: { $0.element != nil }) {
+            chapter.content.insert(.element(.init("hr")), at: index + 1)
+        }
         chapter.id = id
         return chapter
     }

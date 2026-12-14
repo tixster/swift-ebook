@@ -182,7 +182,8 @@ extension FB2 {
             return [.subtitle(.init(content: text))]
         case let .image(source, alt): return [imageParagraph(source, alt, [:])]
         case let .attributedImage(source, alt, attrs): return [imageParagraph(source, alt, attrs)]
-        case .separator: return [.emptyLine]
+        case .separator:
+            return [.richParagraph([.text(BookBlock.fallbackRule)], attributes: ["style": "text-align: center"])]
         case let .code(value): return [.richParagraph([.element(.init(.code, children: [.text(value)]))])]
         case let .section(_, children): return try children.flatMap(nativeBlocks)
         case let .quote(children):

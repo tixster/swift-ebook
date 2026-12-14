@@ -135,3 +135,61 @@ func typedStylesInNativeEPUB(_ version: EPUB.Version) throws {
     )
     #expect(try original.extractingRepeatedStyles(minimumOccurrences: 3).resources.isEmpty)
 }
+
+@Test func decorativeSeparatorsAndChapterBorders() throws {
+    let png = Data([137, 80, 78, 71, 13, 10, 26, 10])
+    let title = BookStyle().textAlignment(.center).borderBottom(width: .px(1), style: .solid)
+    #expect(title[.borderBottom] == "1px solid currentColor")
+    #expect(title.borderBottom(width: .pt(2), style: .dashed, color: .red)[.borderBottom] == "2pt dashed red")
+    #expect(BookBlock.separator(.line) == .separator)
+    let book = try EBOOK.Builder(title: "Book", authors: ["Ada"], language: .english)
+        .applyTheme(BookTheme().chapterTitle(title))
+        .addChapter(id: "one", title: "One", blocks: [
+            .separator(.line), .separator(.text("***")), .separator(.text("–––")),
+            .separator(.image(data: png)).width(.percent(25)),
+        ]).build()
+    let epub = try book.epub()
+    let xml = String(decoding: try epub.resourceData(id: "one"), as: UTF8.self)
+    let sheetData = try epub.resources(matching: .stylesheets).first?.data()
+    let css = String(decoding: try #require(sheetData), as: UTF8.self)
+    #expect(css.contains("h1 { text-align: center; border-bottom: 1px solid currentColor }"))
+    #expect(xml.contains("<h1"))
+    #expect(xml.contains("<hr"))
+    #expect(xml.contains("text-align: center"))
+    #expect(xml.contains("margin-left: auto"))
+    #expect(xml.contains("margin-right: auto"))
+    #expect(xml.contains("width: 25%"))
+    #expect(xml.contains("<img"))
+    let fb2 = String(decoding: try book.fb2().data(), as: UTF8.self)
+    #expect(fb2.components(separatedBy: "────────────").count == 3)
+    #expect(fb2.contains("***"))
+    #expect(fb2.contains("–––"))
+    #expect(fb2.contains("<image"))
+    #expect(fb2.contains(png.base64EncodedString()))
+    let markdown = book.markdown()
+    #expect(markdown.hasPrefix("# One\n\n---\n\n---"))
+    #expect(markdown.contains(#"\*\*\*"#))
+    #expect(markdown.contains("–––"))
+    #expect(markdown.contains("data:image/png"))
+}
+
+@Test func chapterBorderFallbackRespectsScopeAndOverrides() throws {
+    let book = try EBOOK.Builder(title: "Book", authors: ["Ada"], language: .english)
+        .addChapter(id: "one", title: "One", blocks: [.paragraph("First")])
+        .addChapter(id: "two", title: "Two", blocks: [.paragraph("Second")])
+        .addStylesheet(BookTheme().chapterTitle(.init().borderBottom()).stylesheet, to: "two")
+        .build()
+    #expect(book.markdown() == "# One\n\nFirst\n\n# Two\n\n---\n\nSecond\n")
+    let native = try book.fb2()
+    let xml = String(decoding: try native.data(), as: UTF8.self)
+    #expect(xml.contains("Two</p><p style=\"text-align: center\">────────────</p></title>"))
+    let restored = try EBOOK(fb2: native)
+    #expect(restored.chapters.map(\.title) == ["One", "Two"])
+    #expect(restored.navigation.map(\.title) == ["One", "Two"])
+
+    for style in [BookStyle().borderBottom(style: .none), BookStyle().borderBottom(width: .px(0))] {
+        let disabled = try book.applyingTheme(BookTheme().chapterTitle(style))
+        #expect(!disabled.markdown().contains("---"))
+        #expect(!String(decoding: try disabled.fb2().data(), as: UTF8.self).contains("────────────"))
+    }
+}

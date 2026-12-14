@@ -18,6 +18,18 @@ extension EBOOK {
             let fallback = body[child: .title]?.text ?? body.attributes[.name] ?? metadata.title
             let readingOrder: ReadingOrder = bodyIndex == 0 ? .linear : .nonLinear
             return sections.enumerated().map { index, section -> Document in
+                // Preserve a decorative title rule as body content, outside the navigation label.
+                var section = section
+                if let index = section.children.firstIndex(where: { $0.element?.tag == .title }),
+                    var heading = section.children[index].element, heading.elements.count > 1,
+                    let last = heading.children.lastIndex(where: { $0.element != nil }),
+                    let rule = heading.children[last].element, rule.tag == .p,
+                    rule.text == BookBlock.fallbackRule, rule.inlineStyle[.textAlignment] == "center"
+                {
+                    heading.children.remove(at: last)
+                    section.children[index] = .element(heading)
+                    section.children.insert(.element(rule), at: index + 1)
+                }
                 let rawID = section.id.flatMap { PublicationXML.isNCName($0) ? $0 : nil }
                 let id = Self.allocateID(rawID ?? "chapter-\(bodyIndex + 1)-\(index + 1)", used: &documentIDs)
                 let title = section[child: .title]?.text ?? (index == 0 ? fallback : nil) ?? "Chapter \(index + 1)"

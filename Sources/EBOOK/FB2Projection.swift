@@ -28,6 +28,8 @@ final class FB2Projection {
     private let resourcesByID: [String: ResourceLinks]
     let binaries: [(String, EBOOK.Resource, Data)]
 
+    private let titleBorders: ChapterTitleBorders
+    private let rule = Element(.p, text: BookBlock.fallbackRule, attributes: [.style: "text-align: center"])
     private let reporting: Bool
     private(set) var warnings: [EBOOK.ConversionWarning] = []
 
@@ -38,6 +40,7 @@ final class FB2Projection {
     init(book: EBOOK, reporting: Bool = false) throws {
         guard !book.documents.isEmpty else { throw EBOOK.Failure.missingField("documents") }
         self.reporting = reporting
+        titleBorders = ChapterTitleBorders(book)
         var used: Set<String> = []
         var ids: Set<String> = []
         var documentLinks: [String: DocumentLinks] = [:]
@@ -179,11 +182,14 @@ final class FB2Projection {
             content = [.init(.p, text: body[child: .desc]?.text ?? body[child: .title]?.text ?? document.title)]
         default:
             var nodes = body.children
-            if let heading = takeTitle(
+            if var heading = takeTitle(
                 from: &nodes,
                 path: document.path,
                 matching: document.usesBodyTitle ? nil : document.title
             ) {
+                if titleBorders.applies(to: document) {
+                    heading.children.append(.element(rule))
+                }
                 titles = [heading]
             }
             content = sectionContent(nodes, from: document.path)
@@ -360,7 +366,7 @@ final class FB2Projection {
             case .hr:
                 flush()
                 attachAnchor(of: element, to: &blocks, from: path, append: true)
-                blocks.append(Element(.emptyLine))
+                blocks.append(rule)
             case .img where runs.allSatisfy({ $0.text.allSatisfy(\.isWhitespace) && $0.element == nil }):
                 flush()
                 let image = convertedImage(element, from: path)

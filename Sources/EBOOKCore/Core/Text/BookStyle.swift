@@ -1,5 +1,14 @@
 /// An ordered CSS declaration list. Applying another style overrides matching properties.
 public struct BookStyle: Equatable, Sendable {
+    package var visibleBottomBorder: Bool? {
+        guard let value = self[.borderBottom] else { return nil }
+        let tokens = value.lowercased().split(whereSeparator: \.isWhitespace)
+        return !tokens.contains { token in
+            ["none", "hidden", "transparent", "initial", "unset"].contains(token)
+                || Double(token.prefix { $0.isNumber || $0 == "." }) == 0
+        }
+    }
+
     public enum Property: String, Sendable {
         case fontSize = "font-size"
         case fontWeight = "font-weight"
@@ -26,6 +35,7 @@ public struct BookStyle: Equatable, Sendable {
         case paddingLeft = "padding-left"
         case paddingRight = "padding-right"
         case margin, padding
+        case borderBottom = "border-bottom"
         case borderRadius = "border-radius"
         case display
         case pageBreakBefore = "page-break-before"
@@ -79,6 +89,7 @@ public struct BookStyle: Equatable, Sendable {
         }
     }
 
+    public enum BorderStyle: String, Sendable { case none, solid, dashed, dotted, double }
     public enum Weight: String, Sendable { case normal, bold, bolder, lighter }
     public enum Alignment: String, Sendable { case left, right, center, justify, start, end }
     public enum Display: String, Sendable {
@@ -226,6 +237,14 @@ extension BookStylable {
     public func maxHeight(_ value: BookStyle.Length) -> Self { css("max-height", value.css) }
     public func minWidth(_ value: BookStyle.Length) -> Self { css("min-width", value.css) }
     public func minHeight(_ value: BookStyle.Length) -> Self { css("min-height", value.css) }
+    public func borderBottom(
+        width: BookStyle.Length = .px(1),
+        style: BookStyle.BorderStyle = .solid,
+        color: BookStyle.Color = .currentColor
+    ) -> Self {
+        css("border-bottom", "\(width.css) \(style.rawValue) \(color.css)")
+    }
+
     public func borderRadius(_ value: BookStyle.Length) -> Self { css("border-radius", value.css) }
     public func display(_ value: BookStyle.Display) -> Self { css("display", value.rawValue) }
     public func margin(_ edge: BookStyle.Edge, _ value: BookStyle.Length) -> Self { spacing("margin", edge, value) }

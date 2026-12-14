@@ -30,6 +30,29 @@ public indirect enum BookBlock: Equatable, Sendable {
     case code(String)
     case separator
 
+    package static let fallbackRule = "────────────"
+
+    public enum Separator: Equatable, Sendable {
+        case line
+        case text(String)
+        case image(data: Data, mediaType: PublicationMediaType? = nil, alternativeText: String = "")
+    }
+
+    /// Creates a rule, a centered paragraph, or a centered embedded ornament.
+    /// Use EBOOK to register embedded images before exporting the book.
+    public static func separator(_ kind: Separator) -> Self {
+        switch kind {
+        case .line:
+            .separator
+        case let .text(text):
+            .paragraph(text).textAlignment(.center).textIndent(.em(0)).margin(.vertical, .em(2))
+        case let .image(data, mediaType, alternativeText):
+            .image(data: data, mediaType: mediaType, alternativeText: alternativeText)
+                .display(.block).width(.percent(30)).height(.auto)
+                .margin(.horizontal, .auto).margin(.vertical, .em(2))
+        }
+    }
+
     public struct Cell: Equatable, Sendable {
         public var content: [RichText]
         public var isHeader: Bool
