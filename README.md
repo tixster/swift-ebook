@@ -333,6 +333,26 @@ let fb2ZIP = try edited.data(as: .fb2(.zip))
 let imported = try EBOOK(data: fb2ZIP, as: .fb2())
 ```
 
+### Parse plain text with notes
+
+```swift
+import EBOOKCore
+
+let inline = try RichText.parse("Cross the [ford]{A shallow river crossing.} here.^[Check water levels.]")
+let blocks = try BookBlock.parse("""
+    Follow the [ridge][^route].
+
+    Return the same way.[^route]
+
+    [^route]: See the northern route on the map.
+    """)
+```
+
+Use a label in brackets to make the words themselves the link. Without a label,
+the writer supplies a number. Blank lines separate paragraphs in `BookBlock.parse`.
+See [Rich text and notes](Sources/EBOOKCore/EBOOKCore.docc/RichTextAndNotes.md)
+for escaping and definition rules.
+
 ### Create EPUB chapters with formatting, notes, lists, and tables
 
 ```swift

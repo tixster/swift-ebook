@@ -132,6 +132,6 @@ public enum BookBlockBuilder {
 extension RichText {
     /// A single-use note. For repeated references, share a Note and use its reference() method.
     public static func footnote(_ text: String) -> Self {
-        Note(id: "n-" + UUID().uuidString, blocks: [.init(content: [.text(text)])]).reference()
+        Note(text: text).reference()
     }
 }

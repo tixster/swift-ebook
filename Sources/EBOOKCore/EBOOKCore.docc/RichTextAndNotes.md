@@ -28,6 +28,45 @@ chapters. Reusing its ID with a different definition is an error. Use
 `EPUB.resolveNote(_:from:)` or `FB2.resolveNote(_:)` to inspect a reference
 in an existing book, including resolved note content and backlinks.
 
+## Parse plain text with notes
+
+Use ``RichText/parse(_:)`` for inline content or ``BookBlock/parse(_:)`` for a
+sequence of paragraphs separated by blank lines. Single line breaks remain
+in the text. Both methods recognize the same four forms.
+
+| Input | Link text | Note content |
+| --- | --- | --- |
+| `[ford]{Shallow crossing}` | ford | Shallow crossing |
+| `^[Check water levels]` | Automatic number | Check water levels |
+| `[^1]` | Automatic number | Definition for key `1` |
+| `[ridge][^route]` | ridge | Definition for key `route` |
+
+```swift
+import EBOOKCore
+
+let blocks = try BookBlock.parse("""
+    Take the [ridge][^route] to the [ford]{A shallow crossing.}
+
+    Cross here.^[Check water levels.] Return along the same path.[^route]
+
+    [^route]: See the northern route on the map.
+    """)
+```
+
+Definitions occupy one line each and can precede or follow the references.
+Keys are case-sensitive and cannot contain whitespace. Each call creates
+its own notes. References to one key in that call share a note and its number,
+even when their labels differ. Numbering follows first use, including labeled
+notes. The writer assigns numbers when building the book.
+
+Escape `[`, `]`, `{`, `}`, `^`, or `\` with a backslash. For example,
+`try RichText.parse(#"\[^1]"#)` produces literal `[^1]`. Keep inline labels
+and note bodies on a single line and escape literal opening brackets in them.
+Note bodies are plain text. Nested notes and general Markdown are unsupported.
+
+The parser removes definition lines and throws ``NoteParseError`` for a missing,
+duplicate, or empty definition. Unused definitions produce no output.
+
 ## Retain repeated bibliographic fields
 
 ```swift
