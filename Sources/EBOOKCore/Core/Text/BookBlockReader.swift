@@ -100,8 +100,10 @@ extension BlockMarkup {
                         attributes.removeValue(forKey: "xml:id")
                     case .list: attributes.removeValue(forKey: "start")
                     case .poem, .separator:
-                        if attributes["class"] == "poem" || attributes["class"] == "empty-line" {
-                            attributes.removeValue(forKey: "class")
+                        let reserved = node.tag == .div && node.hasClass("poem") ? "poem" : "empty-line"
+                        if let names = attributes["class"] {
+                            let extra = names.split(whereSeparator: \.isWhitespace).filter { $0 != reserved }
+                            attributes["class"] = extra.isEmpty ? nil : extra.joined(separator: " ")
                         }
                     default: break
                     }

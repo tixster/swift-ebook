@@ -183,7 +183,9 @@ enum BlockWriter {
         switch block {
         case let .attributed(inner, attrs):
             var node = try element(inner)
+            let classes = attrs["class"]
             node.attributes.merge(attrs) { original, _ in original }
+            if let classes { node = node.class(classes) }
             return node
         case let .paragraph(content): return Element(.p, children: try inline(content))
         case let .heading(level, content):

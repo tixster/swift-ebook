@@ -30,6 +30,7 @@ public struct EBOOK: Sendable {
     ///   - resources: Resources associated with the publication’s content.
     ///   - navigation: Navigation entries in display order.
     ///   - coverResourceID: ID of the cover image in the book’s resources.
+    ///   - pathLayout: Directories and naming strategy for generated chapters and assets.
     public init(
         metadata: PublicationMetadata,
         documents: [Document] = [],

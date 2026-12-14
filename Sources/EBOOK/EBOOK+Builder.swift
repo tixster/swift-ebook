@@ -16,6 +16,7 @@ extension EBOOK {
         ///
         /// - Parameters:
         ///   - metadata: Bibliographic or package metadata to store.
+        ///   - pathLayout: Directories and naming strategy for generated chapters and assets.
         public init(metadata: PublicationMetadata, pathLayout: PathLayout = .init()) {
             book = EBOOK(metadata: metadata, pathLayout: pathLayout)
         }
@@ -27,6 +28,7 @@ extension EBOOK {
         ///   - authors: Publication or section authors in display order.
         ///   - language: Language tag for the publication or content.
         ///   - identifier: Publication identifier to store in the package or document metadata.
+        ///   - pathLayout: Directories and naming strategy for generated chapters and assets.
         public convenience init(
             title: String,
             authors: [String] = [],
@@ -50,6 +52,7 @@ extension EBOOK {
         ///   - authors: Publication or section authors in display order.
         ///   - language: Language tag for the publication or content.
         ///   - identifier: Publication identifier to store in the package or document metadata.
+        ///   - pathLayout: Directories and naming strategy for generated chapters and assets.
         public convenience init(
             title: String,
             authors: [String] = [],
@@ -69,6 +72,7 @@ extension EBOOK {
         ///   - title: Title of the publication or content item.
         ///   - authors: Publication or section authors in display order.
         ///   - identifier: Publication identifier to store in the package or document metadata.
+        ///   - pathLayout: Directories and naming strategy for generated chapters and assets.
         public convenience init(
             title: String,
             authors: [String] = [],

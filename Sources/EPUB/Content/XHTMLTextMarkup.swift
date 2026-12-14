@@ -63,6 +63,7 @@ enum XHTMLTextMarkup {
     static func write(_ content: [RichText], version: EPUB.Version) throws -> String {
         try RichTextXML.write(content) { element, _ in
             var attributes = element.attributes
+            if version == .epub2 { attributes[.epubType] = nil }
             let tag: String
             switch element.kind {
             case .bold: tag = "strong"

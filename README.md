@@ -427,6 +427,42 @@ FB2 supports a subset, including paragraph IDs, language and style.
 Clients with exhaustive switches over `BookBlock` should handle the new
 `.attributed` case.
 
+### Reuse CSS and style individual words
+
+```swift
+import EPUB
+
+let bodyStyle = BookStyle()
+    .fontFamily("Georgia").fontSize(.em(1)).lineHeight(1.5)
+    .textAlignment(.justify).textIndent(.em(1.5))
+let sheet = BookStylesheet()
+    .rule(.body, style: bodyStyle)
+    .rule(.class("lead"), style: BookStyle().textIndent(.px(0)))
+
+let guide = try EPUB.Builder(title: "Trail Guide", language: .english)
+    .addStylesheet(sheet)
+    .addChapter(title: "First day", blocks: [
+        .heading("First day").pageBreakBefore(.always).pageBreakAfter(.avoid),
+        .paragraph([.text("Bring "), .text("water").bold().foregroundColor(.red)])
+            .id("start").class("lead").widows(2).orphans(2),
+        .section(blocks: [.paragraph("Trail notes")])
+            .epubType(.part).role(.docPart).ariaLabel("Trail notes")
+    ])
+    .build()
+```
+
+Use `.style(bodyStyle)` to merge a reusable style into inline declarations.
+Later modifiers override matching properties. A raw string passed to
+`.style("color: teal")` replaces the entire inline style. Use `.removeStyle(.fontSize)`,
+`.removeClass("lead")` or `.removeAttribute("title")` to remove individual values.
+
+For EPUB and EBOOK, `try guide.extractingRepeatedStyles(minimumOccurrences: 3)`
+moves matching inline declarations to a shared stylesheet. EBOOK also offers
+`optimized(options: [.extractRepeatedStyles])` with a default threshold of two.
+This is opt-in because class rules have lower specificity than inline CSS.
+Review the result with any existing stylesheets. Declarations containing
+URL references stay inline.
+
 ### Add complete XHTML documents
 
 ```swift

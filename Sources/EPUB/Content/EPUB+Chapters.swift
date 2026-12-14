@@ -182,14 +182,9 @@ extension EPUB {
         case let .attributed(inner, attrs):
             let value = try xhtml(inner, version: version)
             guard case let .element(node) = value else { return value }
-            return .element(
-                .init(
-                    node.kind,
-                    children: node.children,
-                    attributes: node.attributes.merging(attrs) { original, _ in original },
-                    linkRole: node.linkRole
-                )
-            )
+            let merged = node.replacingAttributes(node.attributes.merging(attrs) { original, _ in original })
+            if let classes = attrs["class"] { return .element(merged.class(classes)) }
+            return .element(merged)
         case let .paragraph(text): return tag("p", text)
         case let .heading(level, text):
             guard (1...6).contains(level) else { throw RichTextError.invalidHeadingLevel(level) }

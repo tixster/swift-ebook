@@ -41,8 +41,46 @@ enum FB2TextMarkup {
         }
     }
 
+    // FictionBook uses semantic inline elements and named styles instead of anonymous CSS spans.
+    private static func portableInline(_ content: [RichText], insideLink: Bool = false) -> [RichText] {
+        content.flatMap { item -> [RichText] in
+            guard case let .element(node) = item else { return [item] }
+            var children = portableInline(node.children, insideLink: insideLink || node.kind == .link)
+            var attrs = node.attributes
+            if attrs.isEmpty && (node.kind != .span || insideLink) {
+                return [.element(.init(node.kind, children: children, linkRole: node.linkRole))]
+            }
+            let css = BookStyle(attrs.removeValue(forKey: "style") ?? "")
+            let name = attrs.removeValue(forKey: "class")?.split(whereSeparator: \.isWhitespace).first
+            if let language = attrs.removeValue(forKey: "lang"), attrs["xml:lang"] == nil {
+                attrs["xml:lang"] = language
+            }
+            for key in attrs.keys
+            where key.hasPrefix("aria-") || key.hasPrefix("data-")
+                || ["epub:type", "role", "hidden", "dir"].contains(key)
+            {
+                attrs[key] = nil
+            }
+            if node.kind != .image {
+                if css[.fontStyle] == "italic" { children = [.italic(children)] }
+                if css[.fontWeight] == "bold" { children = [.bold(children)] }
+            }
+            if node.kind == .span && attrs["name"] == nil {
+                if insideLink { return children }
+                if let name {
+                    attrs["name"] = String(name)
+                } else if css[.textDecoration] == "underline" {
+                    attrs["name"] = "underline"
+                } else {
+                    return children
+                }
+            }
+            return [.element(.init(node.kind, children: children, attributes: attrs, linkRole: node.linkRole))]
+        }
+    }
+
     static func write(_ content: [RichText]) throws -> String {
-        try RichTextXML.write(content) { element, insideLink in
+        try RichTextXML.write(portableInline(content)) { element, insideLink in
             var attributes = element.attributes
             let tag: String
             switch element.kind {

@@ -760,7 +760,7 @@ extension EPUB.Editor {
 
     func linkStyle(_ file: BookAssets.File, in id: String, book: EPUB) throws {
         let source = try contentDocumentPath(id)
-        let xml = try PublicationXML(data: book.resourceData(id: id))
+        let xml = try PublicationXML(data: replacements[source] ?? book.resourceData(id: id))
         guard let head = xml.root.first(.head, in: XMLNamespace.xhtml) else { throw Failure.missingElement("head") }
         let path = try archivePath(file.path)
         let href = EPUBArchive.href(for: path, relativeTo: source)

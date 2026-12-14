@@ -69,30 +69,6 @@ public indirect enum BookBlock: Equatable, Sendable {
     public static func paragraph(_ text: String) -> Self { .paragraph([.text(text)]) }
     public static func heading(_ text: String, level: Int = 1) -> Self { .heading(level: level, text: [.text(text)]) }
 
-    /// Combines attributes on the block itself. Generated resource URLs retain priority.
-    public func attributes(_ values: [String: String]) -> Self {
-        guard !values.isEmpty else { return self }
-        switch self {
-        case let .attributed(block, existing):
-            return block.attributes(existing.merging(values) { _, new in new })
-        case let .image(source, alt):
-            return .image(source: source, alternativeText: alt, attributes: values)
-        case let .attributedImage(source, alt, existing):
-            return .image(source: source, alternativeText: alt, attributes: existing.merging(values) { _, new in new })
-        case let .embeddedImage(data, type, alt, existing):
-            return .embeddedImage(
-                data: data,
-                mediaType: type,
-                alternativeText: alt,
-                attributes: existing.merging(values) { _, new in new }
-            )
-        default: return .attributed(self, attributes: values)
-        }
-    }
-
-    /// Sets the inline CSS declaration list.
-    public func style(_ css: String) -> Self { attributes(["style": css]) }
-
     public static func paragraph(_ text: String, attributes: [String: String]) -> Self {
         paragraph(text).attributes(attributes)
     }

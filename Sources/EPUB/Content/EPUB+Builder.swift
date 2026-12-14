@@ -50,6 +50,7 @@ extension EPUB {
         ///   - authors: Publication or section authors in display order.
         ///   - version: Format version to use.
         ///   - identifier: Unique package identifier. The default generates a new UUID.
+        ///   - pathLayout: Directories and naming strategy for generated chapters and assets.
         public convenience init(
             title: String,
             language: LanguageTag,
@@ -76,6 +77,7 @@ extension EPUB {
         ///   - authors: Publication or section authors in display order.
         ///   - version: Format version to use.
         ///   - identifier: Unique package identifier. The default generates a new UUID.
+        ///   - pathLayout: Directories and naming strategy for generated chapters and assets.
         public init(
             title: String,
             language: String,

@@ -14,6 +14,17 @@ and ``LinkDiagnostic`` to inspect broken internal references.
 ### Guides
 
 - <doc:RichTextAndNotes>
+- <doc:Styling>
+
+### Styles and attributes
+
+- ``BookStyle``
+- ``BookStylesheet``
+- ``BookMarkup``
+- ``BookStylable``
+- ``BookSemantic``
+- ``BookRole``
+- ``BookDirection``
 
 ### Resource extraction
 

@@ -10,6 +10,7 @@ extension EBOOK {
         public static let removeEmptyChapters = Self(rawValue: 4)
         public static let normalizePaths = Self(rawValue: 8)
         public static let cleanMarkup = Self(rawValue: 16)
+        public static let extractRepeatedStyles = Self(rawValue: 32)
     }
 
     public struct OptimizationReport: Sendable, Equatable {
@@ -22,6 +23,7 @@ extension EBOOK {
         public fileprivate(set) var redirectedIDs: [String: String] = [:]
         public fileprivate(set) var renamedPaths: [String: String] = [:]
         public fileprivate(set) var cleanedNodes = 0
+        public fileprivate(set) var extractedStyles = 0
         /// IDs of documents or resources whose references cannot be safely rewritten.
         public fileprivate(set) var blockers: [String] = []
     }
@@ -41,7 +43,10 @@ extension EBOOK {
                 copy.documents[i].root.cleanMarkup(count: &report.cleanedNodes)
             }
         }
-        if !options.subtracting(.cleanMarkup).isEmpty {
+        if options.contains(.extractRepeatedStyles) {
+            report.extractedStyles = try copy.extractStyles(minimumOccurrences: 2)
+        }
+        if !options.subtracting([.cleanMarkup, .extractRepeatedStyles]).isEmpty {
             try copy.validateOptimizationInputs()
             report.blockers = copy.referenceBlockers()
             if report.blockers.isEmpty {
