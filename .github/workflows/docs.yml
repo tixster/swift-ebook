@@ -28,7 +28,7 @@ jobs:
       - name: Generate documentation
         run: |
           swift package dump-symbol-graph
-          for target in EBOOK EPUB FB2 EBOOKCore; do
+          for target in EBOOK EPUB FB2 EBOOKCore EBOOKMarkdown CBZ; do
             graphs=".build/docc-graphs/$target"
             mkdir -p "$graphs"
             cp ".build/out/symbolgraph/$target.symbols.json" "$graphs/"
@@ -44,6 +44,7 @@ jobs:
           done
           docc merge .build/EBOOK.doccarchive .build/EPUB.doccarchive \
             .build/FB2.doccarchive .build/EBOOKCore.doccarchive \
+            .build/EBOOKMarkdown.doccarchive .build/CBZ.doccarchive \
             --synthesized-landing-page-name swift-ebook \
             --output-path .build/swift-ebook.doccarchive
           docc process-archive transform-for-static-hosting .build/swift-ebook.doccarchive \

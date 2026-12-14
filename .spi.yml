@@ -6,3 +6,5 @@ builder:
         - EPUB
         - FB2
         - EBOOKCore
+        - EBOOKMarkdown
+        - CBZ

@@ -985,3 +985,20 @@ extension EPUB {
         return protections
     }
 }
+
+extension EPUB {
+    /// CFI steps count element siblings, including non-linear itemrefs.
+    package func cfiSpinePaths() -> [String: String] {
+        access.withLock { _ in
+            let children = storage.package.root.elements
+            guard let index = children.firstIndex(where: { $0.localName == "spine" }) else { return [:] }
+            var paths: [String: String] = [:]
+            for (position, item) in children[index].elements.enumerated() where item.localName == "itemref" {
+                if let id = item.attributes["idref"], paths[id] == nil {
+                    paths[id] = "/\(2 * (index + 1))/\(2 * (position + 1))!"
+                }
+            }
+            return paths
+        }
+    }
+}

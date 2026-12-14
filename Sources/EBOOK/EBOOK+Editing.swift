@@ -216,7 +216,7 @@ extension EBOOK {
         }
     }
 
-    private static func isLocalFilePath(_ path: String) -> Bool {
+    static func isLocalFilePath(_ path: String) -> Bool {
         if case let .local(resolved, nil) = PublicationURL.linkDestination(
             PublicationURL.href(for: path),
             relativeTo: "_"

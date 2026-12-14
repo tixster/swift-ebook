@@ -1,6 +1,6 @@
 # ``EBOOK``
 
-Author editable books and export them to EPUB and FictionBook.
+Author editable books and export them to EPUB, FictionBook, Markdown and CBZ.
 
 ## Overview
 
@@ -11,6 +11,32 @@ and fluent edits for changes to an existing value.
 Use the EPUB or FB2 module directly when editing a native file and retaining
 its package structures matters. An `EBOOK` import extracts the publication
 into the common model. Export writes a new publication from that model.
+
+Markdown and CBZ readers first materialize the book as EPUB. Pass the
+Markdown format explicitly for in-memory data. CBZ export retains only
+raster pages. Use EBOOKMarkdown and CBZ directly for standalone format tools.
+
+## Converting publications
+
+Use `try EBOOK.convert(from: input, to: output)` to infer the formats from
+the input publication and output URL. Use `try EBOOK(contentsOf: directory)`
+to import numerically ordered Markdown files and images under `images/`.
+Pass a new directory URL as output to split the book into Markdown chapters.
+Native EPUB, FB2, EBOOKMarkdown and CBZ values conform to ``EbookConvertible``.
+Use `ebook()` to obtain the editable model and `convert(to:)` to inspect
+serialized bytes and conversion warnings.
+
+## Exporting a Markdown directory
+
+Call `try book.writeMarkdownDirectory(to: directory)` with a new file URL.
+The exporter numbers linear chapters in reading order, writes their images
+under `images/`, and uses relative URLs in the Markdown. It keeps remote URLs
+external. The directory includes a versioned `metadata.json` and, when
+available, the cover image under `images/cover.<extension>`. Importing
+the directory restores the publication metadata, cover and reading direction.
+Older directories use the folder name as title. Use `try epub.markdown()`
+for the Markdown model and `book.markdown()` on EBOOK for a single string
+with embedded images.
 
 ## Reading without an editable import
 

@@ -155,8 +155,8 @@ public struct PublicationMetadata: Equatable, Sendable {
         self[field] = values
     }
 
-    public struct Contributor: Equatable, Sendable {
-        public struct Name: Equatable, Sendable {
+    public struct Contributor: Codable, Equatable, Sendable {
+        public struct Name: Codable, Equatable, Sendable {
             public var first: String?
             public var middle: String?
             public var last: String?
@@ -216,7 +216,7 @@ public struct PublicationMetadata: Equatable, Sendable {
         }
     }
 
-    public struct Series: Equatable, Sendable {
+    public struct Series: Codable, Equatable, Sendable {
         public var name: String
         public var position: String?
         public var children: [Series]
@@ -234,9 +234,9 @@ public struct PublicationMetadata: Equatable, Sendable {
         }
     }
 
-    public struct MetadataEntry: Equatable, Sendable {
+    public struct MetadataEntry: Codable, Equatable, Sendable {
         /// Identifies the type of `PublicationMetadata.MetadataEntry`.
-        public enum Kind: Sendable {
+        public enum Kind: String, Codable, Sendable {
             /// A format-specific metadata field without a standard property or link representation.
             case custom
             /// A metadata property identified by a vocabulary term.
@@ -268,7 +268,7 @@ public struct PublicationMetadata: Equatable, Sendable {
 
 extension PublicationMetadata.Contributor {
     /// A relator code, with named values for common MARC roles.
-    public struct Role: RawRepresentable, Hashable, Sendable, ExpressibleByStringLiteral {
+    public struct Role: RawRepresentable, Codable, Hashable, Sendable, ExpressibleByStringLiteral {
         public let rawValue: String
 
         /// Creates a `Role` value.

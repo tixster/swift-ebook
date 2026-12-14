@@ -8,8 +8,8 @@
 [![Platforms](https://img.shields.io/badge/Platforms-iOS%2015%2B%20%7C%20macOS%2012%2B%20%7C%20Mac%20Catalyst%2015%2B%20%7C%20tvOS%2015%2B%20%7C%20watchOS%209%2B%20%7C%20visionOS%201%2B%20%7C%20Linux-blue)](#installation)
 [![SPM](https://img.shields.io/badge/SPM-compatible-brightgreen)](Package.swift)
 
-Read, create, edit, and convert EPUB 2, EPUB 3, and FictionBook 2 books in Swift.
-Use `EBOOK` to author a book once and export it to both formats. Use `EPUB`
+Read, create, edit, and convert EPUB 2, EPUB 3, FictionBook 2, Markdown and CBZ books in Swift.
+Use `EBOOK` to author a book once and export it in multiple formats. Use `EPUB`
 or `FB2` directly to inspect or edit an existing publication with access to
 its format-specific structures.
 
@@ -38,6 +38,8 @@ try revised.write(to: URL(fileURLWithPath: "field-notes.fb2.zip"), as: .fb2(.zip
 | [`EBOOK`](Sources/EBOOK/EBOOK.docc/EBOOK.md) | Share editable chapters, XML markup, illustrations, and publication metadata across formats. Export EPUB 2 or 3 and FB2 XML or ZIP. |
 | [`EPUB`](Sources/EPUB/EPUB.docc/EPUB.md) | Inspect manifests, spine, navigation, XHTML, and cover art. Author and edit books with notes, structured content, page lists, landmarks, collections, fixed layouts, and EPUB 3 media overlays. |
 | [`FB2`](Sources/FB2/FB2.docc/FB2.md) | Work with FB2 XML or ZIP archives, nested sections, notes, poetry, citations, tables, binary attachments, stylesheets, and FictionBook metadata. |
+| [`EBOOKMarkdown`](Sources/EBOOKMarkdown/EBOOKMarkdown.docc/EBOOKMarkdown.md) | Parse, edit and serialize Markdown chapters. |
+| [`CBZ`](Sources/CBZ/CBZ.docc/CBZ.md) | Read and write ordered raster pages. |
 | [`EBOOKCore`](Sources/EBOOKCore/EBOOKCore.docc/EBOOKCore.md) | Use shared rich text, typed notes, metadata, media types, and link diagnostics. |
 
 ## Installation
@@ -61,14 +63,223 @@ targets: [
 ```
 
 Add the products that match the imports in each example. Each of `EBOOK`,
-`EPUB`, and `FB2` re-exports `EBOOKCore`, so a single import gives you shared
+`EPUB`, `FB2`, `EBOOKMarkdown` and `CBZ` re-exports `EBOOKCore`, so a single import gives you shared
 types such as `BookChapter` and `RichText`. Use `EBOOKCore` directly when you
 only need the shared types.
 The optional `EPUBFontObfuscation` trait enables EPUB font obfuscation. See
 [EPUB layout, audio, and fonts](Sources/EPUB/EPUB.docc/LayoutAudioAndFonts.md)
 for setup and examples.
 
+## Command line
+
+Build with `swift build -c release --product ebook` or run from the checkout.
+The CLI uses [Swift Argument Parser](https://github.com/apple/swift-argument-parser).
+It refuses to overwrite existing files. The output extension selects the format.
+
+```sh
+swift run ebook --help
+swift run ebook info book.epub
+swift run ebook convert manuscript/ --to epub
+swift run ebook convert manuscript/ --to fb2
+swift run ebook convert manuscript/ --to fb2.zip
+swift run ebook convert novel.fb2 -o chapters/
+swift run ebook convert book.epub --to fb2.zip
+swift run ebook convert book.epub --to md --split-chapters -o manuscript
+swift run ebook convert comic.cbz -o illustrated.epub
+swift run ebook validate book.epub
+swift run ebook repair book.epub -o repaired.epub
+swift run ebook optimize book.epub -o optimized.epub
+swift run ebook typography book.md --language ru -o edited.md
+swift run ebook search book.epub "Alice" --ignore-case
+swift run ebook merge one.epub two.epub --title Collection -o collection.epub
+swift run ebook split collection.epub --every 10 -o volumes
+swift run ebook extract book.epub --from 2 --through 4 -o sample.epub
+swift run ebook extract comic.cbz --images -o pages
+swift run ebook diff book.md edited.md
+```
+
+Chapter numbers in the CLI are one-based and inclusive. Validation errors
+produce exit status 1. Repair reports remaining issues and can also return 1.
+Both commands require a readable publication. Use the native recovery readers
+for damaged EPUB and FB2 containers.
+
 ## Examples by capability
+
+### Convert between supported publications
+
+The source and destination can each be EPUB, FB2, FB2 ZIP, Markdown,
+a Markdown directory or CBZ. The editable Swift model is `EBOOK`.
+The destination file extension selects the format. Use a directory URL
+for a new folder of chapters with shared images. Existing output is protected.
+
+```swift
+import EBOOK
+import Foundation
+
+let folder = URL(fileURLWithPath: "manuscript", isDirectory: true)
+let warnings = try EBOOK.convert(from: folder, to: URL(fileURLWithPath: "book.epub"))
+let book = try EBOOK(contentsOf: folder)
+try book.export(to: URL(fileURLWithPath: "book.fb2"))
+try book.export(to: URL(fileURLWithPath: "book.fb2.zip"))
+try book.export(to: URL(fileURLWithPath: "draft", isDirectory: true))
+```
+
+With no `metadata.json`, the folder name becomes the book title. Markdown files are read in numeric
+filename order. A link to another Markdown file targets its first chapter.
+For files and folders, referenced images under `images/` are loaded on demand.
+Nested paths and percent-encoded names are supported. Symlinks and paths
+outside that folder are rejected. Missing files cause an error. External
+images stay remote and may be omitted by formats that require embedded data.
+Use `EBOOK(markdownDirectory:language:images:limits:)` to supply a language and
+override image references with your own bytes.
+
+### Build and edit Markdown chapters
+
+```swift
+import EBOOK
+import EBOOKMarkdown
+import Foundation
+
+let draft = try EBOOKMarkdown.Builder(title: "Field Notes", authors: ["Ada"], language: .english)
+    .addChapter(id: "intro", title: "Introduction", markdown: "A **new** route.")
+    .addChapter(title: "Journal") {
+        BookBlock.heading("Morning", level: 2)
+        BookBlock.paragraph("Clear skies.")
+    }
+    .build()
+
+let revised = try draft.addingChapter(title: "End", blocks: [.paragraph("Home.")])
+try revised.export(to: URL(fileURLWithPath: "notes.epub"))
+try revised.export(to: URL(fileURLWithPath: "notes.fb2"))
+print(revised.markdown())
+```
+
+Import the native module and `EBOOK` to use `EbookConvertible` on EPUB,
+FB2, EBOOKMarkdown and CBZ. Call `ebook()`, `epub()`, `fb2()` or `cbz()`
+for model values. Use `try epub.markdown()` to obtain an `EBOOKMarkdown`
+value. On an editable `EBOOK`, `ebookMarkdown()` returns the model and
+`markdown()` returns a string. Use `convert(to:)` for
+serialized bytes with warnings and `export(to:)` for a file or directory.
+Conversion rebuilds the publication and may lose native layout or metadata.
+Plain Markdown preserves content, while authoring metadata and cover
+assignments stay in memory for conversion to EPUB and FB2.
+
+The text builders accept shared `BookChapter` values. CBZ accepts image-only
+chapters or individual pages through `CBZ.Builder().addPage(data:)` and
+`addingPage(data:)`. Its first page is the cover. A CBZ archive has no
+editable prose. Exporting a book without raster illustrations to CBZ fails.
+
+### Export an EPUB as a Markdown directory
+
+```swift
+import EBOOK
+import Foundation
+
+let book = try EBOOK(contentsOf: URL(fileURLWithPath: "book.epub"))
+try book.writeMarkdownDirectory(to: URL(fileURLWithPath: "manuscript", isDirectory: true))
+```
+
+The equivalent CLI command is `swift run ebook convert book.epub --to md --split-chapters -o manuscript`.
+Without `-o`, the directory defaults to `book-markdown`. The destination must be new.
+
+```text
+manuscript/
+  metadata.json
+  chapter-001.md
+  chapter-002.md
+  images/
+    cover.jpg
+    image-001.png
+    image-002.jpg
+```
+
+The versioned `metadata.json` stores all Dublin Core fields, contributors
+and roles, series, additional entries, vocabularies, page progression and
+cover attributes. Its optional `cover` path points to the original image
+bytes under `images/cover.<extension>`. The cover is written even when no
+chapter references it. Both `EBOOK(contentsOf:)` and `EBOOKMarkdown(directory:)`
+read this file automatically. An explicit import language overrides the
+primary language. Export to a single Markdown file omits the JSON.
+
+Each linear reading-order document becomes one numbered file. Image links
+such as `![Map](<images/image-001.png>)` stay relative to that file. Local and
+inline images with identical bytes share a file. Remote URLs stay external.
+A missing local image stops export before publishing the directory. Omit
+`--split-chapters` for a single Markdown file with embedded images.
+
+### Markdown and comic archives
+
+```swift
+import EBOOK
+import Foundation
+
+let mapBytes = try Data(contentsOf: URL(fileURLWithPath: "map.png"))
+let source = "# Intro\n\nA **short** chapter.\n\n![Map](map.png)"
+let book = try EBOOK(markdown: source, language: "en", images: ["map.png": mapBytes])
+try book.write(to: URL(fileURLWithPath: "chapter.md"), as: .markdown)
+let manuscript = try EBOOK(markdownDirectory: URL(fileURLWithPath: "drafts"))
+let comic = try EBOOK(contentsOf: URL(fileURLWithPath: "issue.cbz"))
+let pages = try comic.data(as: .cbz)
+```
+
+Markdown files use the `.md` or `.markdown` extension. Pass `as: .markdown`
+for in-memory data. H1 headings start chapters. Directory import reads
+visible files in numeric order without descending into subdirectories.
+String and data input accept embedded image URLs or an explicit image
+dictionary. File and directory input also resolve local paths under `images/`. Export embeds local images and flattens unsupported styling.
+The parser uses [swift-markdown](https://github.com/swiftlang/swift-markdown).
+
+CBZ import creates a chapter per raster page and uses the first page as
+the cover. Export retains only referenced raster illustrations in reading
+order, including repeats. It discards prose, styling and archive metadata.
+Reader and inspection APIs materialize Markdown and CBZ via the EPUB model.
+Use the standalone modules to avoid that conversion.
+
+### Edit, check and compare editions
+
+```swift
+let selection = try book.extract(chapters: 0..<1)
+let volumes = try book.splitting(by: .chapterCount(10))
+let combined = try EBOOK.merging(volumes)
+let edited = book.typography(language: .russian).repair(options: .safe)
+for issue in edited.validate().issues {
+    print(issue.severity, issue.code, issue.documentID ?? "-", issue.message)
+}
+let changes = try book.diff(from: edited)
+let updated = try book.applying(changes)
+```
+
+The Swift range is zero-based and half-open. Extraction keeps linked
+supplementary documents and prunes unused assets. Typography handles Russian
+and English quotes, dashes, ellipses, spaces and selected nonbreaking spaces.
+It operates on prose text nodes and skips code. Validation checks identifiers,
+paths, links, notes, headings, alt text, missing metadata, empty chapters
+and repeated content. Safe repair fills missing labels, language and navigation.
+It leaves ambiguous content intact. Diff matches chapters by ID and compares
+plain-text lines. It retains both editions in memory and rejects a different base.
+
+### Save annotations and restore a quotation
+
+```swift
+if let chapter = book.chapters.first,
+   let hit = try book.search("short", in: chapter.id).first {
+    let range = try chapter.textRange(hit.range)
+    let notes = BookAnnotations(publicationID: "edition-1",
+        bookmarks: [.init(locator: hit.locator, title: "Return here")],
+        highlights: [.init(range: range, color: .yellow, comment: "Review")])
+    let json = try JSONEncoder().encode(notes)
+    let saved = try JSONDecoder().decode(BookAnnotations.self, from: json)
+    let restored = edited.chapters.first?.restoring(saved.highlights[0].range)
+    print(restored?.start.textOffset as Any)
+}
+```
+
+Store annotations separately with an edition identifier. Capture a range on
+the document to retain context. Restoration looks for the exact quotation
+in the supplied chapter and returns nil on tied matches. EPUB readers expose
+`epubCFI(for:)` and `locator(epubCFI:)` for numeric text points. CFI ranges,
+assertions, media offsets and synthetic text are outside this subset.
+
 
 ### Detect, read, and convert a book
 

@@ -1,11 +1,13 @@
+import CBZ
 public import EBOOKCore
+import EBOOKMarkdown
 import EPUB
 import FB2
 import ZIPFoundation
 
 #if canImport(FoundationEssentials)
     public import FoundationEssentials
-    import Foundation
+    import class Foundation.FileHandle
 #else
     public import Foundation
 #endif
@@ -21,19 +23,26 @@ extension EBOOK {
         try self.init(data: data, as: Self.detectFormat(of: data))
     }
 
-    /// Inspects the XML root or archive contents independently of the filename.
+    /// Inspects ZIP contents or the XML root. Markdown accepts a .md or .markdown file or a directory of chapters.
     /// Detection does not validate the entire publication.
     public static func detectFormat(of url: URL) throws -> Format {
         try detectFormat(of: url, limits: .init())
     }
 
     static func detectFormat(of url: URL, limits: ReadingLimits) throws -> Format {
+        if try FileManager.default.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType == .typeDirectory {
+            let chapters = try EBOOKMarkdown.chapterFiles(in: url)
+            guard !chapters.isEmpty else { throw Failure.unknownFormat }
+            guard chapters.count <= limits.maximumEntries else { throw ReadingLimits.Failure.entryCount }
+            return .markdown
+        }
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         if FB2.isZIP(try handle.read(upToCount: 4) ?? Data()) {
             return try detectArchive(Archive(url: url, accessMode: .read), limits: limits)
         }
         if limits != ReadingLimits() { try limits.check(handle.seekToEnd()) }
+        if ["md", "markdown"].contains(url.pathExtension.lowercased()) { return .markdown }
         return try detectXML(Data(contentsOf: url, options: .mappedIfSafe))
     }
 
@@ -54,6 +63,7 @@ extension EBOOK {
         if archive.contains(where: { $0.type == .file && $0.path.lowercased().hasSuffix(".fb2") }) {
             return .fb2(.zip)
         }
+        if archive.contains(where: CBZ.isComicPage) { return .cbz }
         throw Failure.unknownFormat
     }
 
@@ -64,10 +74,11 @@ extension EBOOK {
         return .fb2(.xml)
     }
 
-    /// Reads package metadata without importing the book. FB2 parsing stops after
+    /// EPUB and FB2 support metadata-only reading. FB2 parsing stops after
     /// the description, so later content is not validated. ZIP entries are decompressed in full.
     public static func readMetadata(from url: URL) throws -> PublicationMetadata {
         switch try detectFormat(of: url) {
+        case .markdown, .cbz: return try Self(contentsOf: url).metadata
         case .epub: return try EPUB(contentsOf: url).metadata
         case let .fb2(container):
             let data =

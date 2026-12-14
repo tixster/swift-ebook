@@ -41,14 +41,38 @@ extension EBOOK {
         public init(contentsOf url: URL, options: Options = .init()) throws {
             let format = try EBOOK.detectFormat(of: url, limits: options.limits)
             switch format {
+            case .markdown, .cbz:
+                let book: EBOOK
+                if format == .markdown {
+                    let directory =
+                        try FileManager.default.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType
+                        == .typeDirectory
+                    book = try EBOOK(markdownURL: url, isDirectory: directory, limits: options.limits)
+                } else {
+                    book = try EBOOK(
+                        cbz: Data(contentsOf: url),
+                        title: url.deletingPathExtension().lastPathComponent,
+                        limits: options.limits
+                    )
+                }
+                try self.init(.epub(book.epub()), format, options)
             case .epub: try self.init(.epub(EPUB(contentsOf: url, limits: options.limits)), format, options)
             case .fb2: try self.init(.fb2(FB2(contentsOf: url, limits: options.limits)), format, options)
             }
         }
 
         public init(data: Data, options: Options = .init()) throws {
-            let format = try EBOOK.detectFormat(of: data, limits: options.limits)
+            try self.init(data: data, as: EBOOK.detectFormat(of: data, limits: options.limits), options: options)
+        }
+
+        /// Pass .markdown explicitly for UTF-8 input without a filename.
+        public init(data: Data, as format: Format, options: Options = .init()) throws {
             switch format {
+            case .markdown, .cbz:
+                if format == .markdown { try options.limits.check(UInt64(data.count)) }
+                let book =
+                    format == .cbz ? try EBOOK(cbz: data, limits: options.limits) : try EBOOK(data: data, as: format)
+                try self.init(.epub(book.epub()), format, options)
             case .epub: try self.init(.epub(EPUB(data: data, limits: options.limits)), format, options)
             case .fb2: try self.init(.fb2(FB2(data: data, limits: options.limits)), format, options)
             }

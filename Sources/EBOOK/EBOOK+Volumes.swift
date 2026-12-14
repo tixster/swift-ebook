@@ -116,6 +116,14 @@ extension EBOOK {
         }
     }
 
+    /// Extract a nonempty, zero-based range in primary reading order.
+    public func extract(chapters range: Range<Int>) throws -> Self {
+        let source = try resolvingResources()
+        let linear = source.chapters
+        guard range.lowerBound >= 0, range.upperBound <= linear.count else { throw ChapterEditError.invalidSelection }
+        return try source.selection(Array(linear[range]))
+    }
+
     private func selection(_ selected: [Document]) throws -> Self {
         guard !selected.isEmpty else { throw ChapterEditError.invalidSelection }
         try validateOptimizationInputs()
