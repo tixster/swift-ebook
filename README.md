@@ -43,8 +43,7 @@ try revised.write(to: URL(fileURLWithPath: "field-notes.fb2.zip"), as: .fb2(.zip
 ## Installation
 
 Requires Swift 6.4. Apple deployment targets are macOS 12, iOS 15, watchOS 9,
-tvOS 15, and visionOS 1. XML, HTML, and XPath use [swift-libxml2](https://github.com/tixster/swift-libxml2)
-from its `main` branch. On Debian or Ubuntu install `libxml2-dev` and `pkg-config`.
+tvOS 15, and visionOS 1. XML, HTML, and XPath use [swift-libxml2](https://github.com/tixster/swift-libxml2). On Debian or Ubuntu install `libxml2-dev` and `pkg-config`.
 Apple SDKs include libxml2.
 
 Add the dependency to your package manifest, then add the library product to

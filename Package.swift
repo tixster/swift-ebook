@@ -30,7 +30,7 @@ let package = Package(
         .trait(name: "EPUBFontObfuscation", description: "Read and write obfuscated EPUB fonts.")
     ],
     dependencies: [
-        .package(url: "https://github.com/tixster/swift-libxml2.git", branch: "main"),
+        .package(url: "https://github.com/tixster/swift-libxml2.git", from: "1.0.0"),
         .package(url: "https://github.com/apple/swift-crypto.git", "4.5.2"..<"6.0.0"),
         .package(url: "https://github.com/weichsel/ZIPFoundation.git", .upToNextMinor(from: "0.9.21")),
     ],
