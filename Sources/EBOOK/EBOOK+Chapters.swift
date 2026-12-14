@@ -215,7 +215,7 @@ extension EBOOK {
     }
 }
 
-private extension EBOOK.NavigationItem {
+extension EBOOK.NavigationItem {
     var localPath: String? {
         guard let target, case let .local(path, _) = PublicationURL.linkDestination(target, relativeTo: "_") else {
             return nil

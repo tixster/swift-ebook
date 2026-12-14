@@ -17,6 +17,8 @@ public struct EBOOK: Sendable {
     /// Targets are URI references relative to the publication root.
     public var navigation: [NavigationItem]
     public var coverResourceID: String?
+    /// EPUB 3 page turns, independent of the order of chapters and the direction of the text.
+    public var pageProgressionDirection: PageProgressionDirection?
 
     public internal(set) var coverAttributes: [String: String] = [:]
     var globalStylesheetIDs: [String] = []
@@ -90,6 +92,7 @@ public struct EBOOK: Sendable {
 
         // Block authors choose the visible title independently of the navigation label.
         var usesBodyTitle = false
+        var fixedPage = false
 
         /// The XHTML body or the contents of the document's root for other markup.
         public var content: [Node] {

@@ -13,6 +13,7 @@ public enum BookDirection: String, Sendable {
 public enum BookSemantic: String, Sendable {
     case chapter, part, preface, epilogue, prologue, footnote, endnote, footnotes, endnotes
     case bibliography, dedication, introduction, conclusion, appendix, glossary, index, toc
+    case credits, epigraph, afterword, contributors, copyrightPage = "copyright-page"
     case cover, titlepage, frontmatter, bodymatter, backmatter, noteref, backlink, pagebreak
 }
 

@@ -20,6 +20,8 @@ extension EPUB {
 }
 
 extension EBOOK {
+    public typealias PageProgressionDirection = EPUB.PageProgressionDirection
+
     /// Inserts complete XHTML and derives the chapter title from the document when omitted.
     public func addingChapter(
         _ document: EPUB.XHTMLDocument,
@@ -102,6 +104,9 @@ extension EBOOK {
                             root: root
                         )
                     )
+                    if let item = spine[resource.id] {
+                        documents[documents.count - 1].fixedPage = book.effectiveRendition(for: item).layout == .prePaginated
+                    }
                 } else {
                     resources.append(
                         .init(
@@ -137,6 +142,7 @@ extension EBOOK {
             navigation: navigation,
             coverResourceID: cover
         )
+        pageProgressionDirection = book.pageProgressionDirection
     }
 
     /// Builds a new EPUB from this book's content and metadata.
@@ -145,7 +151,11 @@ extension EBOOK {
     ///   - version: Format version to use.
     ///   - modifiedAt: Modification timestamp to record in the EPUB package.
     public func epub(version: EPUB.Version = .epub3, modifiedAt: Date = .now) throws -> EPUB {
-        var copy = try resolvingResources()
+        try resolvingResources().exportEPUB(version: version, modifiedAt: modifiedAt, profiles: .init([]))
+    }
+
+    func exportEPUB(version: EPUB.Version, modifiedAt: Date, profiles: EPUBProfiles) throws -> EPUB {
+        var copy = self
         if !coverAttributes.isEmpty, let coverResourceID,
             let cover = resources.first(where: { $0.id == coverResourceID }),
             case let .file(path, _) = cover.source
@@ -169,12 +179,12 @@ extension EBOOK {
             copy.documents.insert(document, at: 0)
             try copy.linkStylesheets(in: 0)
         }
-        var result = try copy.makeEPUB(version: version, modifiedAt: modifiedAt)
+        var result = try copy.makeEPUB(version: version, modifiedAt: modifiedAt, profiles: profiles)
         result.pathLayout = pathLayout
         return result
     }
 
-    private func makeEPUB(version: EPUB.Version, modifiedAt: Date) throws -> EPUB {
+    private func makeEPUB(version: EPUB.Version, modifiedAt: Date, profiles: EPUBProfiles) throws -> EPUB {
         let title = try requiredTitle()
         let language = metadata.language ?? "und"
         let identifier = metadata.identifier ?? generatedIdentifier
@@ -193,13 +203,20 @@ extension EBOOK {
         let navID = Self.allocateID("navigation", used: &ids)
         let navPath = Self.allocateID("navigation", used: &paths) + navExtension
         let items = navigation.isEmpty ? defaultNavigation() : navigation
-        let nav = try navigationDocument(items: items, at: navPath, identifier: identifier, version: version)
+        var nav = try navigationDocument(items: items, at: navPath, identifier: identifier, version: version)
+        try addProfileLandmarks(profiles, navigation: &nav, path: navPath)
         let navMediaType: MediaType = version == .epub2 ? .ncx : .xhtml
         assets.append(
             .init(id: navID, mediaType: navMediaType, source: .file(path: navPath, data: try nav.data()))
         )
-        let readingOrder = documents.compactMap { document in
-            document.isLinear.map { EPUB.SpineItem(resourceID: document.id, isLinear: $0) }
+        var readingOrder = documents.compactMap { document in
+            document.isLinear.map {
+                EPUB.SpineItem(resourceID: document.id, isLinear: $0,
+                    rendition: version == .epub3 && document.fixedPage ? .init(layout: .prePaginated) : .init())
+            }
+        }
+        if profiles.kindle {
+            readingOrder.insert(.init(resourceID: navID), at: readingOrder.firstIndex(where: \.isLinear) ?? 0)
         }
         let cover: String?
         if let coverResourceID, let resource = resources.first(where: { $0.id == coverResourceID }) {
@@ -223,6 +240,7 @@ extension EBOOK {
             navigationID: navID,
             coverImageID: cover,
             modifiedAt: modifiedAt,
+            pageProgressionDirection: version == .epub3 ? pageProgressionDirection : nil,
             contributors: EPUBMetadata.contributors(for: metadata),
             collections: EPUBMetadata.collections(for: metadata, reservedIDs: Set(assets.map(\.id))),
             additionalMetadata: EPUBMetadata.entries(for: metadata, version: version, assets: assets),

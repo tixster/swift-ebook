@@ -10,7 +10,14 @@ public import EPUB
 extension EBOOK {
     /// Collects chapters, illustrations and metadata into an editable book.
     public final class Builder {
-        private var book: EBOOK
+        var book: EBOOK
+
+        /// Set the EPUB 3 spine direction without reversing content or changing text alignment.
+        @discardableResult
+        public func setReadingDirection(_ direction: PageProgressionDirection?) -> Self {
+            book.pageProgressionDirection = direction
+            return self
+        }
 
         /// Creates a `Builder` value.
         ///

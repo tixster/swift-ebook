@@ -69,4 +69,5 @@ element IDs before merging. Styles are shared across the resulting document.
 ### Guides
 
 - <doc:AuthoringAndConversion>
+- <doc:Publishing>
 - <doc:SearchBlocksAndOptimization>

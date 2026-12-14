@@ -389,6 +389,53 @@ FB2 uses the first heading as the section title, or generates one from the
 chapter title by default. With `includeTitleHeading: false` and no leading heading,
 the section has no title and may be absent from the reader's table of contents.
 
+### Publish an illustrated novel
+
+```swift
+import EBOOK
+import EPUB
+import Foundation
+
+func novel(cover: Data, plates: [Data]) throws -> EPUB {
+    let book = try EBOOK.Builder(title: "旅", authors: ["Alex"], language: "ja")
+        .setReadingDirection(.rightToLeft)
+        .applyTheme(.lightNovel)
+        .setCover(data: cover)
+        .addTitlePage(cover: cover, illustrator: "Yuki")
+        .addIllustrations(title: "挿絵", images: plates, layout: .onePerPage)
+        .addChapter(id: "first", title: "第一章", blocks: [
+            .paragraph([.ruby("旅", reading: "たび")]).writingMode(.verticalRL)
+        ])
+        .addCredits(title: "制作", entries: [("イラスト", "Yuki")])
+        .build()
+    return try book.epub(profile: .appleBooks(startPage: .chapter("first")))
+}
+```
+
+Use `.leftToRight` or `.rightToLeft` for EPUB 3 page turns. This setting keeps
+the input order of chapters and illustrations. Text direction and vertical
+writing are separate controls. See the [publishing guide](Sources/EBOOK/EBOOK.docc/Publishing.md)
+for reader profiles, samples, volumes, spread splitting and font subsetting.
+
+### Export one EPUB for several readers
+
+```swift
+import EBOOK
+import EPUB
+
+func prepareEdition(_ book: EBOOK) throws -> EPUB {
+    let profiles: [EBOOK.EPUBProfile] = [
+        .appleBooks(startPage: .chapter("first")), .kindle, .kobo, .googlePlayBooks
+    ]
+    for issue in try book.validate(for: profiles) { print(issue) }
+    return try book.epub(profiles: profiles)
+}
+```
+
+Use `try book.epub(profile: .universal)` to select all four stores with their
+default settings. Add Apple Books options with
+`try book.epub(profiles: [.universal, .appleBooks(scrollAxis: .vertical)])`.
+
 ### Customize filenames and block attributes
 
 ```swift

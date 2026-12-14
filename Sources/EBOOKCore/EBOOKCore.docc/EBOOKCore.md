@@ -20,6 +20,7 @@ and ``LinkDiagnostic`` to inspect broken internal references.
 
 - ``BookStyle``
 - ``BookStylesheet``
+- ``BookTheme``
 - ``BookMarkup``
 - ``BookStylable``
 - ``BookSemantic``

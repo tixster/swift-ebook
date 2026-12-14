@@ -32,6 +32,16 @@ public struct BookStyle: Equatable, Sendable {
         case pageBreakAfter = "page-break-after"
         case pageBreakInside = "page-break-inside"
         case widows, orphans
+        case writingMode = "writing-mode"
+        case textCombine = "text-combine-upright"
+        case textEmphasis = "text-emphasis"
+        case lineBreak = "line-break"
+        case objectFit = "object-fit"
+        case aspectRatio = "aspect-ratio"
+        case hyphens
+        case breakBefore = "break-before"
+        case breakAfter = "break-after"
+        case breakInside = "break-inside"
     }
 
     public enum Length: Sendable {
@@ -40,6 +50,7 @@ public struct BookStyle: Equatable, Sendable {
         case em(Double)
         case rem(Double)
         case percent(Double)
+        case vh(Double), vw(Double)
         case auto
 
         var css: String {
@@ -49,6 +60,8 @@ public struct BookStyle: Equatable, Sendable {
             case let .em(n): number(n) + "em"
             case let .rem(n): number(n) + "rem"
             case let .percent(n): number(n) + "%"
+            case let .vh(n): number(n) + "vh"
+            case let .vw(n): number(n) + "vw"
             case .auto: "auto"
             }
         }
@@ -231,4 +244,34 @@ extension BookStylable {
     public func pageBreakInside(_ value: BookStyle.InsideBreak) -> Self { css("page-break-inside", value.rawValue) }
     public func widows(_ lines: Int) -> Self { css("widows", String(max(1, lines))) }
     public func orphans(_ lines: Int) -> Self { css("orphans", String(max(1, lines))) }
+}
+
+extension BookStyle {
+    public enum WritingMode: String, Sendable {
+        case verticalRL = "vertical-rl"
+        case verticalLR = "vertical-lr"
+        case horizontalTB = "horizontal-tb"
+    }
+    public enum TextCombine: String, Sendable { case all, none }
+    public enum TextEmphasis: String, Sendable { case dot, circle, sesame, triangle, none }
+    public enum LineBreak: String, Sendable { case auto, loose, normal, strict, anywhere }
+    public enum ObjectFit: String, Sendable { case contain, cover, fill, none, scaleDown = "scale-down" }
+    public enum Hyphens: String, Sendable { case auto, manual, none }
+    public enum Break: String, Sendable { case auto, avoid, page, left, right, column }
+}
+
+extension BookStylable {
+    public func writingMode(_ value: BookStyle.WritingMode) -> Self { css("writing-mode", value.rawValue) }
+    public func textCombine(_ value: BookStyle.TextCombine) -> Self { css("text-combine-upright", value.rawValue) }
+    public func textEmphasis(_ value: BookStyle.TextEmphasis) -> Self { css("text-emphasis", value.rawValue) }
+    public func lineBreak(_ value: BookStyle.LineBreak) -> Self { css("line-break", value.rawValue) }
+    public func objectFit(_ value: BookStyle.ObjectFit) -> Self { css("object-fit", value.rawValue) }
+    public func aspectRatio(_ width: Int, _ height: Int) -> Self {
+        guard width > 0, height > 0 else { return self }
+        return css("aspect-ratio", "\(width) / \(height)")
+    }
+    public func hyphens(_ value: BookStyle.Hyphens) -> Self { css("hyphens", value.rawValue) }
+    public func breakBefore(_ value: BookStyle.Break) -> Self { css("break-before", value.rawValue) }
+    public func breakAfter(_ value: BookStyle.Break) -> Self { css("break-after", value.rawValue) }
+    public func breakInside(_ value: BookStyle.InsideBreak) -> Self { css("break-inside", value.rawValue) }
 }

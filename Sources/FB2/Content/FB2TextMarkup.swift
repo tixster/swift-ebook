@@ -45,6 +45,7 @@ enum FB2TextMarkup {
     private static func portableInline(_ content: [RichText], insideLink: Bool = false) -> [RichText] {
         content.flatMap { item -> [RichText] in
             guard case let .element(node) = item else { return [item] }
+            if node.kind == .other("ruby") { return [.text(item.plainText)] }
             var children = portableInline(node.children, insideLink: insideLink || node.kind == .link)
             var attrs = node.attributes
             if attrs.isEmpty && (node.kind != .span || insideLink) {

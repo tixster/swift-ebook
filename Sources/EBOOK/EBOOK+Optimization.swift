@@ -68,7 +68,7 @@ extension EBOOK {
         return size
     }
 
-    private func validateOptimizationInputs() throws {
+    func validateOptimizationInputs() throws {
         var ids = Set<String>()
         var paths = Set<String>()
         func check(_ id: String, _ path: String?) throws {
@@ -84,7 +84,7 @@ extension EBOOK {
         }
     }
 
-    private func referenceBlockers() -> [String] {
+    func referenceBlockers() -> [String] {
         var ids: [String] = []
         for doc in documents {
             if doc.properties.contains(.scripted)
@@ -153,7 +153,7 @@ extension EBOOK {
         navigation = navigation.compactMap(keep)
     }
 
-    private mutating func pruneAssets(_ report: inout OptimizationReport) {
+    mutating func pruneAssets(_ report: inout OptimizationReport, keepDeclared: Bool = true) {
         var reachable = Set<String>()
         var edges: [String: [String]] = [:]
         for (id, uses) in usageIndex() {
@@ -165,7 +165,9 @@ extension EBOOK {
                 }
             }
         }
-        for item in resources where !item.properties.isEmpty { reachable.insert(item.id) }
+        if keepDeclared {
+            for item in resources where !item.properties.isEmpty { reachable.insert(item.id) }
+        }
         var pending = Array(reachable)
         while let id = pending.popLast() {
             for linked in edges[id] ?? [] where reachable.insert(linked).inserted { pending.append(linked) }
@@ -214,6 +216,10 @@ extension EBOOK {
             resources.removeAll { report.redirectedIDs[$0.id] != nil }
             if let id = coverResourceID { coverResourceID = report.redirectedIDs[id] ?? id }
         }
+        relocateFiles(destinations)
+    }
+
+    mutating func relocateFiles(_ destinations: [String: String]) {
         guard !destinations.isEmpty else { return }
         func redirect(_ value: String, from base: String) -> String? {
             guard !value.isEmpty, !value.hasPrefix("#"), !value.hasPrefix("?"),
@@ -244,6 +250,11 @@ extension EBOOK {
             return item
         }
         navigation = navigation.map(update)
+        for i in metadata.additional.indices where metadata.additional[i].kind == .link {
+            if let value = redirect(metadata.additional[i].value, from: "_") {
+                metadata.additional[i].value = value
+            }
+        }
     }
 }
 

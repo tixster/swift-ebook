@@ -116,9 +116,16 @@ public enum RichText: Equatable, Sendable {
         .element(.init(.link, children: children, attributes: [MarkupAttribute.href.rawValue: href]))
     }
 
+    /// An XHTML ruby annotation. FictionBook renders the reading in parentheses.
+    public static func ruby(_ base: String, reading: String) -> Self {
+        .element(.init(.other("ruby"), children: [.text(base), .element(.init(.other("rt"), children: [.text(reading)]))]))
+    }
+
     public var plainText: String {
         switch self {
         case let .text(value): value
+        case let .element(element) where element.kind == .other("rt"):
+            " (" + element.children.map(\.plainText).joined() + ")"
         case let .element(element):
             element.kind == .lineBreak ? "\n" : element.children.map(\.plainText).joined()
         case let .noteReference(reference):
