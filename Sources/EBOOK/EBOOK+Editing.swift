@@ -1,5 +1,11 @@
 public import EBOOKCore
-public import Foundation
+
+#if canImport(FoundationEssentials)
+    public import FoundationEssentials
+    internal import Foundation
+#else
+    public import Foundation
+#endif
 
 extension EBOOK {
     /// Returns a copy with the chapter appended to the reading order.
@@ -40,16 +46,18 @@ extension EBOOK {
         readingOrder: ReadingOrder = .linear,
         content: [Node] = []
     ) throws -> Self {
-        let resolvedID = id ?? assetRegistry().nextChapterID { path == nil ? $0 + ".xhtml" : nil }
+        let resolvedID = id ?? nextChapterID(explicitPath: path)
         return try addingChapter(
-            .init(
-                id: resolvedID,
-                title: title,
-                path: path,
-                language: language ?? metadata.language,
-                readingOrder: readingOrder,
-                content: content
-            )
+            explicitPath: path,
+            document:
+                .init(
+                    id: resolvedID,
+                    title: title,
+                    path: path,
+                    language: language ?? metadata.language,
+                    readingOrder: readingOrder,
+                    content: content
+                )
         )
     }
 

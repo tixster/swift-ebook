@@ -1,5 +1,11 @@
 public import EBOOKCore
-public import Foundation
+
+#if canImport(FoundationEssentials)
+    public import FoundationEssentials
+    internal import Foundation
+#else
+    public import Foundation
+#endif
 
 extension EPUB {
     /// Local XHTML reading-order entries, including a cover page when it is in the spine.
@@ -47,6 +53,7 @@ extension EPUB {
         private let archivePaths: [String]
         private let protectedPaths: Set<String>
         private let sharedPaths: Set<String>
+        private let pathLayout: PathLayout
         private var originalIdentifier: String?
         private var replacements: [String: Data] = [:]
         private var removed: Set<String> = []
@@ -54,6 +61,7 @@ extension EPUB {
         private var navigationEdits: [EPUBNavigationEditor.Change] = []
 
         init(
+            pathLayout: PathLayout,
             version: Version,
             packagePath: String,
             package: consuming PublicationXML,
@@ -62,6 +70,7 @@ extension EPUB {
             protectedPaths: Set<String>,
             sharedPaths: Set<String>
         ) throws {
+            self.pathLayout = pathLayout
             self.version = version
             self.packagePath = packagePath
             self.archivePaths = archivePaths
@@ -230,15 +239,36 @@ extension EPUB {
             isLinear: Bool = true,
             at index: Int? = nil
         ) throws -> Self {
+            try insertXHTML(
+                id: id,
+                navigationLabel: navigationLabel,
+                document: document,
+                isLinear: isLinear,
+                at: index,
+                generatedPath: nil
+            )
+        }
+
+        @discardableResult
+        private func insertXHTML(
+            id: String?,
+            navigationLabel: String?,
+            document: XHTMLDocument,
+            isLinear: Bool = true,
+            at index: Int? = nil,
+            generatedPath: String?
+        ) throws -> Self {
             let documents = xhtmlReadingOrderIDs
             let index = index ?? documents.count
             guard (0...documents.count).contains(index) else { throw Failure.invalidSpineIndex(index) }
-            let id = id ?? chapterRegistry().nextChapterID(path: XHTMLContentDocument.path)
+            let registry = chapterRegistry()
+            let id = id ?? registry.nextChapterID(path: registry.defaultEPUBPath)
             let navigationLabel = navigationLabel ?? document.chapterTitle(number: index + 1)
             guard PublicationXML.isNCName(id) else { throw CreationError.invalidIdentifier(id) }
             if package.root.path(to: { $0.matchesID(id) }) != nil { throw CreationError.duplicateIdentifier(id) }
             try Self.requireValue(navigationLabel, field: "navigation label")
-            let href = EPUBArchive.href(for: XHTMLContentDocument.path(for: id))
+            let relative = try generatedPath ?? registry.epubPath(id: id, title: navigationLabel) { document.data }
+            let href = EPUBArchive.href(for: relative)
             guard let path = EPUBArchive.resolve(href, relativeTo: packagePath),
                 EPUBPackageWriter.isResourcePath(path)
             else {
@@ -613,7 +643,8 @@ extension EPUB {
 
 extension EPUB.Editor {
     private func chapterRegistry() -> BookAssets {
-        let registry = BookAssets()
+        let registry = BookAssets(layout: pathLayout)
+        if pathLayout.naming != .sequential { registry.reservePath("footnotes.xhtml") }
         func reserve(_ element: PublicationXML.Element) {
             if let id = element.attributes[.id] { registry.reserve(id) }
             for child in element.elements { reserve(child) }
@@ -674,6 +705,12 @@ extension EPUB.Editor {
 
     func insertChapter(_ document: EPUB.XHTMLContentDocument, stylesheets: [String]) throws {
         try Self.requireValue(document.title, field: "document title")
+        var document = document
+        document.generatedPath = try document.generatedLocation(
+            using: chapterRegistry(),
+            version: version,
+            language: primaryValue(.language) ?? "und"
+        )
         let content = try EPUB.documentContent(document, version: version)
         let paths =
             manifest?.all("item", in: Self.opf).compactMap { $0.attributes[.href]?.removingPercentEncoding } ?? []
@@ -686,7 +723,7 @@ extension EPUB.Editor {
             stylesheets: stylesheets,
             version: version
         )
-        try insertXHTML(id: document.id, navigationLabel: document.title, document: xhtml)
+        try insertXHTML(id: document.id, navigationLabel: document.title, document: xhtml, generatedPath: document.path)
         if !notes.isEmpty {
             let id = unusedID("footnotes")
             let asset = try notes.asset(
@@ -801,7 +838,8 @@ extension EPUB.Editor {
         try addFile(id: id, path: path, type: .xhtml, data: page.data)
         try spine.insertChild(Self.element("itemref", attributes: ["idref": id]), before: spineItems.first)
         if version == .epub2 {
-            let guide = try package.root.first("guide", in: Self.opf)
+            let guide =
+                try package.root.first("guide", in: Self.opf)
                 ?? package.root.insertChild(Self.element("guide", attributes: [:]))
             if let entry = guide.all("reference", in: Self.opf).first(where: { $0.attributes["type"] == "cover" }) {
                 try entry.setAttribute("href", to: path)

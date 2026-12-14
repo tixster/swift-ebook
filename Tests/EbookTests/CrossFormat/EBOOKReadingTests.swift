@@ -162,3 +162,48 @@ func keepsBlockImageAnchorOnTheIllustration() throws {
     #expect(section[child: "image"]?.id == "fig")
     #expect(section.elements.last?.text == "After")
 }
+
+@Test
+func resolvesNestedReaderContents() throws {
+    let book = try sample(
+        """
+        <section id="part"><h2>Part</h2><section id="nested"><h3>Nested</h3><p>Text</p></section></section>
+        """
+    )
+    let reader = try EBOOK.Reader(data: book.data(as: .fb2(.zip)))
+    let toc = try reader.tableOfContents()
+    let target = try #require(toc.first?.children.first?.children.first?.locator)
+    #expect(target.fragment == "nested")
+    let result = try reader.resolve(target)
+    let text = result.chapter.plainText() as NSString
+    #expect(text.substring(from: result.textOffset).hasPrefix("Nested"))
+}
+
+@Test
+func validatesReaderFragmentAndUnicodeOffset() throws {
+    let book = try sample(#"<p>Start</p><p id="anchor">📚Текст</p>"#)
+    let reader = try EBOOK.Reader(data: book.data(as: .epub))
+    let id = try #require(reader.chapters.ids.first)
+    let result = try reader.resolve(.init(chapterID: id, fragment: "anchor", textOffset: 2))
+    #expect((result.chapter.plainText() as NSString).substring(from: result.textOffset) == "Текст")
+    for offset in [-1, 1, Int.max] {
+        #expect(throws: EBOOK.Reader.LocationError.invalidOffset(offset)) {
+            try reader.resolve(.init(chapterID: id, fragment: "anchor", textOffset: offset))
+        }
+    }
+    #expect(throws: EBOOK.Reader.LocationError.unknownFragment("absent")) {
+        try reader.resolve(.init(chapterID: id, fragment: "absent"))
+    }
+}
+
+@Test
+func cancelsReaderSearchBeforeLoadingChapter() async throws {
+    let reader = try EBOOK.Reader(data: sample("<p>Word</p>").data(as: .epub), options: .init(cacheBytes: 65536))
+    let task = Task {
+        withUnsafeCurrentTask { $0?.cancel() }
+        var search = reader.search("Word").makeAsyncIterator()
+        return try await search.next()
+    }
+    await #expect(throws: CancellationError.self) { try await task.value }
+    #expect(reader.cachedBytes == 0)
+}

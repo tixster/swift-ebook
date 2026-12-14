@@ -82,7 +82,23 @@ extension EPUB {
         /// The generated document's relative URL.
         public var href: String { EPUBArchive.href(for: path) }
 
-        var path: String { Self.path(for: id) }
+        var generatedPath: String?
+        var path: String { generatedPath ?? Self.path(for: id) }
+
+        func generatedLocation(using assets: BookAssets, version: Version, language: String) throws -> String {
+            try assets.epubPath(id: id, title: title) {
+                if let sourceDocument { return sourceDocument.data }
+                let content = try EPUB.documentContent(self, version: version)
+                var notes = EPUBNotes(documentContent: [content], paths: [])
+                return try EPUB.makeXHTML(
+                    self,
+                    content: notes.replacingReferences(in: content, from: href),
+                    language: language,
+                    stylesheets: [],
+                    version: version
+                ).data
+            }
+        }
 
         static func path(for id: String) -> String { "text-\(id).xhtml" }
     }
@@ -386,6 +402,14 @@ extension EPUB {
         return try content.map { try XHTMLDocument.node(for: $0, version: version) }
     }
 
+    static func relativeStyles(_ hrefs: [String], from source: String) -> [String] {
+        guard source.contains("/") else { return hrefs }
+        return hrefs.map { href in
+            guard case let .local(path, _) = PublicationURL.linkDestination(href, relativeTo: "_") else { return href }
+            return PublicationURL.href(for: path, relativeTo: source) + href.drop(while: { $0 != "?" && $0 != "#" })
+        }
+    }
+
     static func makeXHTML(
         _ document: XHTMLContentDocument,
         content: [RichText],
@@ -393,6 +417,7 @@ extension EPUB {
         stylesheets: [String],
         version: Version
     ) throws -> XHTMLDocument {
+        let stylesheets = relativeStyles(stylesheets, from: document.path)
         if let source = document.sourceDocument {
             return try source.linking(stylesheets: stylesheets)
         }

@@ -204,3 +204,58 @@ extension EBOOK.Document {
         return copy
     }
 }
+
+extension EBOOK.SearchResult {
+    /// Use with a reader of the same edition and text projection.
+    public var locator: BookLocator { BookLocator(chapterID: chapterID, textOffset: range.location) }
+}
+
+extension EBOOK.Reader {
+    /// Searches primary chapters on demand. Supplementary documents are outside Reader's reading order.
+    public func search(
+        _ query: String,
+        options: EBOOK.SearchOptions = [],
+        contextLength: Int = 40,
+        limit: Int = .max
+    ) -> SearchResults {
+        SearchResults(chapters: chapters, query: query, options: options, contextLength: contextLength, limit: limit)
+    }
+
+    /// Buffers matches for at most one chapter. Invalid queries throw on the first request.
+    public struct SearchResults: AsyncSequence, Sendable {
+        public typealias Element = EBOOK.SearchResult
+        fileprivate let chapters: Chapters
+        fileprivate let query: String
+        fileprivate let options: EBOOK.SearchOptions
+        fileprivate let contextLength: Int
+        fileprivate let limit: Int
+
+        public func makeAsyncIterator() -> AsyncIterator {
+            AsyncIterator(search: self, remaining: limit)
+        }
+
+        public struct AsyncIterator: AsyncIteratorProtocol {
+            fileprivate let search: SearchResults
+            fileprivate var remaining: Int
+            fileprivate var pattern: TextPattern?
+            fileprivate var index = 0
+            fileprivate var pending: ArraySlice<Element> = []
+
+            public mutating func next() async throws -> Element? {
+                guard remaining > 0 else { return nil }
+                try Task.checkCancellation()
+                let pattern = try self.pattern ?? TextPattern(search.query, search.options)
+                self.pattern = pattern
+                while pending.isEmpty {
+                    guard index < search.chapters.count else { return nil }
+                    let chapter = try search.chapters.chapter(at: index)
+                    index += 1
+                    pending = chapter.matches(pattern, contextLength: search.contextLength)[...]
+                    try Task.checkCancellation()
+                }
+                remaining -= 1
+                return pending.popFirst()
+            }
+        }
+    }
+}

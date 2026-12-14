@@ -1,4 +1,8 @@
-public import Foundation
+#if canImport(FoundationEssentials)
+    public import FoundationEssentials
+#else
+    public import Foundation
+#endif
 
 /// Byte limits per uncompressed archive member (or raw FB2), and for the entire archive directory.
 public struct ReadingLimits: Sendable, Equatable {

@@ -11,6 +11,9 @@ import ZIPFoundation
 /// An EPUB 2 or EPUB 3 package with lazy access to its archive resources.
 /// Copies can be edited independently.
 public struct EPUB: Sendable, PublicationXPathQueryable {
+    public typealias PathLayout = BookPathLayout
+    /// OPF-relative paths for subsequent additions. Not persisted as publication metadata.
+    public var pathLayout = PathLayout()
     var automaticStyleIDs: [String] = []
     public let version: Version
     public let packagePath: String
@@ -543,6 +546,7 @@ public struct EPUB: Sendable, PublicationXPathQueryable {
         let editor = try access.withLock { _ in
             guard !archive.contains(EPUBArchive.Path.signatures) else { throw Failure.signedPublication }
             return try Editor(
+                pathLayout: pathLayout,
                 version: version,
                 packagePath: packagePath,
                 package: storage.package.cloned(),
@@ -569,6 +573,7 @@ public struct EPUB: Sendable, PublicationXPathQueryable {
         )
         guard try !result.tableOfContents().isEmpty else { throw Failure.invalidNavigationDocument }
         try result.validatePackageCollectionLinks()
+        result.pathLayout = pathLayout
         result.automaticStyleIDs = automaticStyleIDs
         return result
     }

@@ -1,7 +1,13 @@
-public import Foundation
+#if canImport(FoundationEssentials)
+    public import FoundationEssentials
+#else
+    public import Foundation
+#endif
 
 /// Portable reading and authoring blocks. Use the original XML for lossless, format-specific edits.
 public indirect enum BookBlock: Equatable, Sendable {
+    /// Additional markup for a block. Prefer attributes(_:) to combine repeated modifications.
+    case attributed(BookBlock, attributes: [String: String])
     case heading(level: Int, text: [RichText])
     case paragraph([RichText])
     case image(source: String, alternativeText: String = "")
@@ -63,10 +69,62 @@ public indirect enum BookBlock: Equatable, Sendable {
     public static func paragraph(_ text: String) -> Self { .paragraph([.text(text)]) }
     public static func heading(_ text: String, level: Int = 1) -> Self { .heading(level: level, text: [.text(text)]) }
 
+    /// Combines attributes on the block itself. Generated resource URLs retain priority.
+    public func attributes(_ values: [String: String]) -> Self {
+        guard !values.isEmpty else { return self }
+        switch self {
+        case let .attributed(block, existing):
+            return block.attributes(existing.merging(values) { _, new in new })
+        case let .image(source, alt):
+            return .image(source: source, alternativeText: alt, attributes: values)
+        case let .attributedImage(source, alt, existing):
+            return .image(source: source, alternativeText: alt, attributes: existing.merging(values) { _, new in new })
+        case let .embeddedImage(data, type, alt, existing):
+            return .embeddedImage(
+                data: data,
+                mediaType: type,
+                alternativeText: alt,
+                attributes: existing.merging(values) { _, new in new }
+            )
+        default: return .attributed(self, attributes: values)
+        }
+    }
+
+    /// Sets the inline CSS declaration list.
+    public func style(_ css: String) -> Self { attributes(["style": css]) }
+
+    public static func paragraph(_ text: String, attributes: [String: String]) -> Self {
+        paragraph(text).attributes(attributes)
+    }
+
+    public static func heading(_ text: String, level: Int = 1, attributes: [String: String]) -> Self {
+        heading(text, level: level).attributes(attributes)
+    }
+
+    package var baseBlock: Self {
+        if case let .attributed(block, _) = self { return block.baseBlock }
+        return self
+    }
+
+    package var blockAttributes: [String: String] {
+        if case let .attributed(block, values) = self {
+            return block.blockAttributes.merging(values) { _, new in new }
+        }
+        return [:]
+    }
+
+    package var fb2Attributes: [String: String] {
+        let attrs = blockAttributes
+        var result = attrs.filter { ["id", "style", "xml:lang"].contains($0.key) }
+        if result["xml:lang"] == nil { result["xml:lang"] = attrs["lang"] }
+        return result
+    }
+
     public var plainText: String {
         func text(_ content: [RichText]) -> String { content.map(\.plainText).joined() }
         func lines(_ blocks: [BookBlock]) -> String { blocks.map(\.plainText).joined(separator: "\n") }
         switch self {
+        case let .attributed(block, _): return block.plainText
         case let .heading(_, content), let .paragraph(content): return text(content)
         case let .image(_, alt), let .attributedImage(_, alt, _), let .embeddedImage(_, _, alt, _): return alt
         case let .audio(_, _, text), let .video(_, _, text), let .attachment(_, _, text): return text

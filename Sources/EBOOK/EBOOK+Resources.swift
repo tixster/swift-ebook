@@ -1,5 +1,10 @@
 public import EBOOKCore
-import Foundation
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 extension EBOOK.Element: IllustrationMarkup {}
 

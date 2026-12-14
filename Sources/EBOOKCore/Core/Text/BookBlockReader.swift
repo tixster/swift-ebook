@@ -92,15 +92,30 @@ extension BlockMarkup {
             text: { run.append(.text($0)) },
             element: { node in
                 guard node.visible else { return }
+                func append(_ block: BookBlock) {
+                    var attributes = node.attributes.filter { $0.key != "xmlns" && !$0.key.hasPrefix("xmlns:") }
+                    switch block {
+                    case .section:
+                        attributes.removeValue(forKey: "id")
+                        attributes.removeValue(forKey: "xml:id")
+                    case .list: attributes.removeValue(forKey: "start")
+                    case .poem, .separator:
+                        if attributes["class"] == "poem" || attributes["class"] == "empty-line" {
+                            attributes.removeValue(forKey: "class")
+                        }
+                    default: break
+                    }
+                    result.append(block.attributes(attributes))
+                }
                 if let heading = node.tag.headingLevel {
                     flush()
-                    result.append(.heading(level: heading, text: node.inlineContent))
+                    append(.heading(level: heading, text: node.inlineContent))
                     return
                 }
                 switch node.tag {
                 case .p, .v, .textAuthor, .address, .figcaption, .dt, .dd:
                     flush()
-                    result.append(.paragraph(node.inlineContent))
+                    append(.paragraph(node.inlineContent))
                 case .title, .subtitle:
                     flush()
                     let parts = node.elements.filter { $0.tag == .p }
@@ -124,7 +139,7 @@ extension BlockMarkup {
                     }
                 case .section:
                     flush()
-                    result.append(
+                    append(
                         .section(
                             id: node.attributes[.id] ?? node.attributes[.xmlID],
                             blocks: node.bookBlocks(level: level + 1)
@@ -132,14 +147,14 @@ extension BlockMarkup {
                     )
                 case .blockquote, .cite, .epigraph:
                     flush()
-                    result.append(.quote(node.bookBlocks(level: level)))
+                    append(.quote(node.bookBlocks(level: level)))
                 case .pre:
                     flush()
-                    result.append(.code(node.text))
+                    append(.code(node.text))
                 case .ol, .ul, .menu:
                     flush()
                     let items = node.elements.filter { $0.tag == .li && $0.visible }.map { $0.bookBlocks(level: level) }
-                    result.append(
+                    append(
                         .list(
                             ordered: node.tag == .ol,
                             items: items,
@@ -154,7 +169,7 @@ extension BlockMarkup {
                                 BookBlock.Cell($0.inlineContent, isHeader: $0.tag == .th, attributes: $0.attributes)
                             }
                         }
-                    result.append(
+                    append(
                         .table(rows: rows, caption: node.elements.first { $0.tag == .caption }?.inlineContent ?? [])
                     )
                 case .poem,
@@ -170,7 +185,7 @@ extension BlockMarkup {
                     }
                     .map { TextBlock(content: $0.inlineContent) }
                     let title = node.elements.first { $0.tag == .title || $0.tag == .header }
-                    result.append(
+                    append(
                         .poem(
                             stanzas: stanzas,
                             title: title?.elements.first?.inlineContent ?? title?.inlineContent ?? [],
@@ -180,7 +195,7 @@ extension BlockMarkup {
                 case .hr, .emptyLine,
                     .div where node.hasClass(MarkupTag.emptyLine.rawValue):
                     flush()
-                    result.append(.separator)
+                    append(.separator)
                 case .div, .header, .footer, .main, .article, .aside, .figure, .dl, .body, .nav, .details:
                     flush()
                     result += node.bookBlocks(level: level)

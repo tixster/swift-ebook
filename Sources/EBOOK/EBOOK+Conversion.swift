@@ -1,5 +1,10 @@
 import FB2
-public import Foundation
+
+#if canImport(FoundationEssentials)
+    public import FoundationEssentials
+#else
+    public import Foundation
+#endif
 
 extension EBOOK {
     /// A fallback applied while projecting editable content into FictionBook.

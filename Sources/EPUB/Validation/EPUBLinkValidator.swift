@@ -1,5 +1,10 @@
 import EBOOKCore
-import Foundation
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 struct EPUBLinkValidator {
     private static let xhtml = XMLNamespace.xhtml

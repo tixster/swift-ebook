@@ -25,6 +25,7 @@ extension EPUB {
         public var modifiedAt: Date = .now
         public var contentDocuments: [XHTMLContentDocument] = []
         public var cover: Cover?
+        public let pathLayout: PathLayout
         public var assets: [Asset] = []
         public var stylesheets: [String] = []
         public var contentsTitle = "Contents"
@@ -54,14 +55,16 @@ extension EPUB {
             language: LanguageTag,
             authors: [String] = [],
             version: Version = .epub3,
-            identifier: PublicationIdentifier = .uuid(UUID())
+            identifier: PublicationIdentifier = .uuid(UUID()),
+            pathLayout: PathLayout = .init()
         ) {
             self.init(
                 title: title,
                 language: language.rawValue,
                 authors: authors,
                 version: version,
-                identifier: identifier.rawValue
+                identifier: identifier.rawValue,
+                pathLayout: pathLayout
             )
         }
 
@@ -78,8 +81,10 @@ extension EPUB {
             language: String,
             authors: [String] = [],
             version: Version = .epub3,
-            identifier: String = "urn:uuid:\(UUID().uuidString.lowercased())"
+            identifier: String = "urn:uuid:\(UUID().uuidString.lowercased())",
+            pathLayout: PathLayout = .init()
         ) {
+            self.pathLayout = pathLayout
             self.version = version
             self.title = title
             self.language = language
@@ -111,7 +116,7 @@ extension EPUB {
         ) -> Self {
             addContentDocument(
                 .init(
-                    id: id ?? registry().nextChapterID(path: XHTMLContentDocument.path),
+                    id: id ?? nextContentID(),
                     title: title,
                     includeTitleHeading: includeTitleHeading,
                     blocks: blocks,
@@ -153,12 +158,27 @@ extension EPUB {
         }
 
         public func build() throws -> EPUB {
+            let paths = registry(includingChapters: false)
+            if pathLayout.naming != .sequential {
+                for path in ["navigation.xhtml", "footnotes.xhtml", EPUBArchive.Path.coverPage] {
+                    paths.reservePath(path)
+                }
+            }
+            var documents = contentDocuments
+            for i in documents.indices {
+                let document = documents[i]
+                documents[i].generatedPath = try document.generatedLocation(
+                    using: paths,
+                    version: version,
+                    language: language
+                )
+            }
             var result = try EPUB(
                 version: version,
                 title: title,
                 language: language,
                 authors: authors,
-                contentDocuments: contentDocuments,
+                contentDocuments: documents,
                 cover: cover,
                 assets: assets,
                 stylesheets: stylesheets,
@@ -178,6 +198,7 @@ extension EPUB {
                 rendition: rendition,
                 pageProgressionDirection: pageProgressionDirection
             )
+            result.pathLayout = pathLayout
             result.automaticStyleIDs = assets.compactMap { asset in
                 guard case let .file(path, _) = asset.source, asset.mediaType == .css,
                     stylesheets.contains(EPUBArchive.href(for: path))

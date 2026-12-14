@@ -61,17 +61,19 @@ extension EBOOK {
         includeTitleHeading: Bool = true,
         blocks: [BookBlock]
     ) throws -> Self {
-        let id = id ?? assetRegistry().nextChapterID { path == nil ? $0 + ".xhtml" : nil }
+        let id = id ?? nextChapterID(explicitPath: path)
         return try addingChapter(
-            Document(
-                id: id,
-                title: title,
-                path: path,
-                language: language ?? metadata.language,
-                readingOrder: readingOrder,
-                includeTitleHeading: includeTitleHeading,
-                blocks: blocks
-            )
+            explicitPath: path,
+            document:
+                Document(
+                    id: id,
+                    title: title,
+                    path: path,
+                    language: language ?? metadata.language,
+                    readingOrder: readingOrder,
+                    includeTitleHeading: includeTitleHeading,
+                    blocks: blocks
+                )
         )
     }
 
@@ -179,6 +181,10 @@ enum BlockWriter {
 
     private static func element(_ block: BookBlock) throws -> Element {
         switch block {
+        case let .attributed(inner, attrs):
+            var node = try element(inner)
+            node.attributes.merge(attrs) { original, _ in original }
+            return node
         case let .paragraph(content): return Element(.p, children: try inline(content))
         case let .heading(level, content):
             guard (1...6).contains(level) else { throw RichTextError.invalidHeadingLevel(level) }

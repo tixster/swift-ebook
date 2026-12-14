@@ -1,6 +1,11 @@
 public import EBOOKCore
 public import EPUB
-public import Foundation
+
+#if canImport(FoundationEssentials)
+    public import FoundationEssentials
+#else
+    public import Foundation
+#endif
 
 extension EBOOK {
     /// Collects chapters, illustrations and metadata into an editable book.
@@ -11,8 +16,8 @@ extension EBOOK {
         ///
         /// - Parameters:
         ///   - metadata: Bibliographic or package metadata to store.
-        public init(metadata: PublicationMetadata) {
-            book = EBOOK(metadata: metadata)
+        public init(metadata: PublicationMetadata, pathLayout: PathLayout = .init()) {
+            book = EBOOK(metadata: metadata, pathLayout: pathLayout)
         }
 
         /// Creates a `Builder` value.
@@ -26,13 +31,15 @@ extension EBOOK {
             title: String,
             authors: [String] = [],
             language: LanguageTag,
-            identifier: PublicationIdentifier? = nil
+            identifier: PublicationIdentifier? = nil,
+            pathLayout: PathLayout = .init()
         ) {
             self.init(
                 title: title,
                 authors: authors,
                 language: language.rawValue,
-                identifier: identifier?.rawValue
+                identifier: identifier?.rawValue,
+                pathLayout: pathLayout
             )
         }
 
@@ -47,9 +54,13 @@ extension EBOOK {
             title: String,
             authors: [String] = [],
             language: String? = nil,
-            identifier: String? = nil
+            identifier: String? = nil,
+            pathLayout: PathLayout = .init()
         ) {
-            self.init(metadata: .init(title: title, authors: authors, language: language, identifier: identifier))
+            self.init(
+                metadata: .init(title: title, authors: authors, language: language, identifier: identifier),
+                pathLayout: pathLayout
+            )
         }
 
         /// Creates a `Builder` value.
@@ -58,8 +69,13 @@ extension EBOOK {
         ///   - title: Title of the publication or content item.
         ///   - authors: Publication or section authors in display order.
         ///   - identifier: Publication identifier to store in the package or document metadata.
-        public convenience init(title: String, authors: [String] = [], identifier: PublicationIdentifier) {
-            self.init(metadata: .init(title: title, authors: authors, identifier: identifier))
+        public convenience init(
+            title: String,
+            authors: [String] = [],
+            identifier: PublicationIdentifier,
+            pathLayout: PathLayout = .init()
+        ) {
+            self.init(metadata: .init(title: title, authors: authors, identifier: identifier), pathLayout: pathLayout)
         }
 
         /// Creates a `Builder` value.

@@ -14,7 +14,10 @@ struct DocumentText {
     private(set) var paragraphs = 0
     private(set) var illustrations = 0
 
-    init(_ root: EBOOK.Element, tracking: Bool = false) {
+    private(set) var fragmentOffset: Int?
+
+    init(_ root: EBOOK.Element, tracking: Bool = false, fragment: String? = nil) {
+        var awaitingText = false
         var path: [Int] = []
         var offset = 0
         var lineBreak = false
@@ -72,6 +75,10 @@ struct DocumentText {
                             )
                         )
                     }
+                    if awaitingText {
+                        fragmentOffset = offset
+                        awaitingText = false
+                    }
                     value.append(contentsOf: part)
                     offset += length
                 }
@@ -81,6 +88,12 @@ struct DocumentText {
         }
 
         func visit(_ element: EBOOK.Element) {
+            if let fragment, fragmentOffset == nil,
+                element.attributes["id"] == fragment || element.attributes["xml:id"] == fragment
+            {
+                fragmentOffset = offset
+                awaitingText = true
+            }
             guard element.attributes[.hidden] == nil, element.attributes[.ariaHidden] != "true" else { return }
             let name = MarkupTag(rawValue: element.localName.lowercased())
             if name.excludesText && !(name == .style && element.attributes[.name] != nil) { return }

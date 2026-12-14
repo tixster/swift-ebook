@@ -352,3 +352,69 @@ func elementXPathUsesTheElementAsContextAndBindsLiteralValues() throws {
     }
     #expect(try root.xpathString("$v:label", namespaces: ["v": "urn:values"], variables: ["v:label": "📚"]) == "📚")
 }
+
+@Test(arguments: [EBOOK.Format.epub, .fb2(.xml), .fb2(.zip)])
+func inspectsAndNavigatesPublication(_ format: EBOOK.Format) throws {
+    let data = try atlas().data(as: format)
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try data.write(to: url)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let info = try EBOOK.inspect(url)
+    #expect(info.format == format)
+    #expect(info.title == "Atlas")
+    #expect(info.cover == Data([1, 2, 3]))
+    #expect(info.chapterCount == 2)
+    let partial = try EBOOK.inspect(data, including: [.metadata])
+    #expect(partial.metadata == info.metadata)
+    #expect(partial.cover == nil)
+    #expect(partial.chapterCount == nil)
+    #expect(throws: ReadingLimits.Failure.totalSize) {
+        try EBOOK.inspect(data, limits: .init(maximumTotalBytes: 1))
+    }
+
+    let reader = try EBOOK.Reader(data: data)
+    let ids = reader.chapters.ids
+    let toc = try reader.tableOfContents()
+    #expect(toc.compactMap { $0.locator?.chapterID } == ids)
+    #expect(try reader.nextChapter(after: ids[0])?.id == ids[1])
+    #expect(try reader.previousChapter(before: ids[1])?.id == ids[0])
+    #expect(try reader.previousChapter(before: ids[0]) == nil)
+    #expect(try reader.nextChapter(after: ids[1]) == nil)
+    #expect(throws: EBOOK.Failure.unknownDocument("missing")) { try reader.chapter(id: "missing") }
+    #expect(try reader.progress(at: .init(chapterID: ids[1])) == 0.5)
+    let length = try reader.chapter(id: ids[1]).plainText().utf16.count
+    #expect(try reader.progress(at: .init(chapterID: ids[1], textOffset: length)) == 1)
+}
+
+@Test(arguments: [EBOOK.Format.epub, .fb2(.xml), .fb2(.zip)])
+func searchesReaderByChapter(_ format: EBOOK.Format) async throws {
+    let reader = try EBOOK.Reader(data: atlas().data(as: format))
+    var hits: [EBOOK.SearchResult] = []
+    for try await hit in reader.search("HELLO|BYE", options: [.regularExpression, .caseInsensitive]) {
+        hits.append(hit)
+        let locator = try JSONDecoder().decode(BookLocator.self, from: JSONEncoder().encode(hit.locator))
+        let position = try reader.resolve(locator)
+        #expect(position.textOffset == hit.range.location)
+        #expect(position.chapter.id == hit.chapterID)
+    }
+    #expect(hits.map(\.text) == ["Hello", "Bye"])
+    var limited = reader.search("Hello|Bye", options: [.regularExpression], limit: 1).makeAsyncIterator()
+    #expect(try await limited.next() == hits.first)
+    #expect(try await limited.next() == nil)
+    await #expect(throws: EBOOK.SearchError.emptyQuery) {
+        var invalid = reader.search("").makeAsyncIterator()
+        _ = try await invalid.next()
+    }
+}
+
+@Test(arguments: [EBOOK.Format.epub, .fb2(.xml), .fb2(.zip)])
+func rendersReaderChapterWithLocalImages(_ format: EBOOK.Format) throws {
+    let reader = try EBOOK.Reader(data: atlas().data(as: format))
+    let id = try #require(reader.chapters.ids.first)
+    let embedded = try reader.chapterHTML(id: id)
+    #expect(embedded.contains("Hello"))
+    #expect(embedded.contains("data:image/png;base64,AQID"))
+    let custom = try reader.chapterHTML(id: id) { "book://assets/" + $0.id }
+    #expect(custom.contains("book://assets/map"))
+    #expect(!custom.contains("data:image/png"))
+}

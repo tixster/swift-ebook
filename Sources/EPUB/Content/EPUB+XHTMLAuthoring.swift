@@ -1,5 +1,10 @@
 public import EBOOKCore
-import Foundation
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 extension EPUB.XHTMLDocument {
     /// Prefer the XHTML title and then the first nonempty heading, including nested markup.
@@ -73,14 +78,16 @@ extension EPUB {
         title: String,
         language: LanguageTag,
         authors: [String] = [],
-        xhtmlDocuments: [XHTMLDocument]
+        xhtmlDocuments: [XHTMLDocument],
+        pathLayout: PathLayout = .init()
     ) throws {
         try self.init(
             version: version,
             title: title,
             language: language.rawValue,
             authors: authors,
-            xhtmlDocuments: xhtmlDocuments
+            xhtmlDocuments: xhtmlDocuments,
+            pathLayout: pathLayout
         )
     }
 
@@ -90,9 +97,16 @@ extension EPUB {
         title: String,
         language: String,
         authors: [String] = [],
-        xhtmlDocuments: [XHTMLDocument]
+        xhtmlDocuments: [XHTMLDocument],
+        pathLayout: PathLayout = .init()
     ) throws {
-        let builder = Builder(title: title, language: language, authors: authors, version: version)
+        let builder = Builder(
+            title: title,
+            language: language,
+            authors: authors,
+            version: version,
+            pathLayout: pathLayout
+        )
         for document in xhtmlDocuments { builder.addChapter(document) }
         self = try builder.build()
     }
@@ -109,7 +123,9 @@ extension EPUB {
             try editor.insertXHTML(
                 id: id,
                 navigationLabel: navigationLabel,
-                document: document.linking(stylesheets: styles),
+                document: document.linking(
+                    stylesheets: Self.relativeStyles(styles, from: pathLayout.path(pathLayout.chapters, "_"))
+                ),
                 isLinear: isLinear
             )
         }
@@ -126,6 +142,11 @@ extension EPUB {
 }
 
 extension EPUB.Builder {
+    func nextContentID() -> String {
+        let assets = registry()
+        return assets.nextChapterID(path: assets.defaultEPUBPath)
+    }
+
     /// Adds the complete document, including custom head and body markup.
     @discardableResult
     public func addChapter(
@@ -134,7 +155,7 @@ extension EPUB.Builder {
         navigationLabel: String? = nil,
         isLinear: Bool = true
     ) -> Self {
-        let id = id ?? registry().nextChapterID(path: EPUB.XHTMLContentDocument.path)
+        let id = id ?? nextContentID()
         let title = document.chapterTitle(number: contentDocuments.count + 1)
         var content = EPUB.XHTMLContentDocument(
             id: id,

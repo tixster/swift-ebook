@@ -1,5 +1,10 @@
 public import EBOOKCore
-public import Foundation
+
+#if canImport(FoundationEssentials)
+    public import FoundationEssentials
+#else
+    public import Foundation
+#endif
 
 extension EBOOK.Node {
     public static func audio(data: Data, mediaType: EBOOK.MediaType? = nil, fallback: String = "") -> Self {
@@ -48,13 +53,18 @@ extension EBOOK {
                     data,
                     type: type,
                     kind: kind,
-                    prefix: "\(chapter.id)-\(kind.rawValue)"
+                    prefix: "\(chapter.id)-\(kind.rawValue)",
+                    label: element.attributes["alt"] ?? element.text
                 )
                 let attribute: MarkupAttribute = kind == .attachment ? .href : .src
                 element.attributes[attribute] = PublicationURL.href(for: location.path, relativeTo: chapter.path)
             case let .note(reference):
                 if notes == nil {
-                    let location = try availableLocation(prefix: "\(chapter.id)-notes", directory: "text", ext: "xhtml")
+                    let location = try availableLocation(
+                        prefix: "\(chapter.id)-notes",
+                        directory: pathLayout.chapters.isEmpty ? "text" : pathLayout.chapters,
+                        ext: "xhtml"
+                    )
                     notes = ChapterNotes(id: location.id, path: location.path, chapter: chapter)
                 }
                 try notes?.link(reference, element: &element)

@@ -1,8 +1,14 @@
 public import EBOOKCore
 import EPUB
 import FB2
-public import Foundation
 import ZIPFoundation
+
+#if canImport(FoundationEssentials)
+    public import FoundationEssentials
+    import Foundation
+#else
+    public import Foundation
+#endif
 
 extension EBOOK {
     /// Detects the container and opens the publication with its native strict reader.
@@ -85,16 +91,7 @@ extension EBOOK {
 
     /// Reads the first embedded cover without building the editable model.
     public static func readCover(from url: URL) throws -> Data? {
-        switch try detectFormat(of: url) {
-        case .epub:
-            let book = try EPUB(contentsOf: url)
-            guard let image = book.coverImage, case .archive = image.location else { return nil }
-            return try book.resourceData(id: image.id)
-        case .fb2:
-            let book = try FB2(contentsOf: url)
-            guard let id = book.coverImageReferences.compactMap(fragmentID).first else { return nil }
-            return try book.resourceData(id: id)
-        }
+        try Reader(contentsOf: url).coverData()
     }
 
     /// Bytes of the local cover, or nil for a missing or remote cover.

@@ -1,8 +1,16 @@
 @_exported public import EBOOKCore
-public import Foundation
+
+#if canImport(FoundationEssentials)
+    public import FoundationEssentials
+#else
+    public import Foundation
+#endif
 
 /// An editable book that can be opened from or exported to an EPUB or FictionBook publication.
 public struct EBOOK: Sendable {
+    public typealias PathLayout = BookPathLayout
+    /// Applies to subsequently generated paths. Existing files keep their locations.
+    public var pathLayout: PathLayout
     public var metadata: PublicationMetadata
     public var documents: [Document]
     public var resources: [Resource]
@@ -27,8 +35,10 @@ public struct EBOOK: Sendable {
         documents: [Document] = [],
         resources: [Resource] = [],
         navigation: [NavigationItem] = [],
-        coverResourceID: String? = nil
+        coverResourceID: String? = nil,
+        pathLayout: PathLayout = .init()
     ) {
+        self.pathLayout = pathLayout
         self.metadata = metadata
         self.documents = documents
         self.resources = resources

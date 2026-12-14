@@ -1,6 +1,11 @@
 import EBOOKCore
 public import EPUB
-public import Foundation
+
+#if canImport(FoundationEssentials)
+    public import FoundationEssentials
+#else
+    public import Foundation
+#endif
 
 extension EPUB {
     /// Rebuilds an EPUB 2 publication as EPUB 3 using the editable book model.
@@ -23,15 +28,17 @@ extension EBOOK {
         path: String? = nil,
         readingOrder: ReadingOrder = .linear
     ) throws -> Self {
-        let id = id ?? assetRegistry().nextChapterID { path == nil ? $0 + ".xhtml" : nil }
+        let id = id ?? nextChapterID(explicitPath: path)
         return try addingChapter(
-            Document(
-                id: id,
-                title: title ?? document.chapterTitle(number: chapters.count + 1),
-                path: path,
-                readingOrder: readingOrder,
-                root: Element.parse(document.data)
-            )
+            explicitPath: path,
+            document:
+                Document(
+                    id: id,
+                    title: title ?? document.chapterTitle(number: chapters.count + 1),
+                    path: path,
+                    readingOrder: readingOrder,
+                    root: Element.parse(document.data)
+                )
         )
     }
 
@@ -78,7 +85,9 @@ extension EBOOK {
                     || (spine[resource.id] != nil
                         && [MediaType.svg.rawValue, MediaType.dtbook.rawValue].contains(resource.mediaType))
                 if editable {
-                    let root = try Element(PublicationXML(data: data, html: resource.publicationMediaType == .html).root)
+                    let root = try Element(
+                        PublicationXML(data: data, html: resource.publicationMediaType == .html).root
+                    )
                     let title =
                         labels[path] ?? root[child: .head]?[child: .title]?.text
                         ?? root[child: .title]?.text ?? resource.id
@@ -141,7 +150,11 @@ extension EBOOK {
             let cover = resources.first(where: { $0.id == coverResourceID }),
             case let .file(path, _) = cover.source
         {
-            let page = try copy.availableLocation(prefix: "cover-page", directory: "text", ext: "xhtml")
+            let page = try copy.availableLocation(
+                prefix: "cover-page",
+                directory: pathLayout.chapters.isEmpty ? "text" : pathLayout.chapters,
+                ext: "xhtml"
+            )
             var attrs = coverAttributes
             attrs[.src] = PublicationURL.href(for: path, relativeTo: page.path)
             attrs[.alt] = attrs[.alt] ?? metadata.title ?? ""
@@ -156,7 +169,9 @@ extension EBOOK {
             copy.documents.insert(document, at: 0)
             try copy.linkStylesheets(in: 0)
         }
-        return try copy.makeEPUB(version: version, modifiedAt: modifiedAt)
+        var result = try copy.makeEPUB(version: version, modifiedAt: modifiedAt)
+        result.pathLayout = pathLayout
+        return result
     }
 
     private func makeEPUB(version: EPUB.Version, modifiedAt: Date) throws -> EPUB {

@@ -1,12 +1,18 @@
 public import EBOOKCore
-public import Foundation
+
+#if canImport(FoundationEssentials)
+    public import FoundationEssentials
+#else
+    public import Foundation
+#endif
 
 extension EBOOK {
     typealias AssetKind = BookAssets.Kind
 
-    public init(metadata: PublicationMetadata, chapters: [BookChapter]) throws {
-        self.init(metadata: metadata)
-        for chapter in BookChapter.assigningIDs(chapters, path: { $0 + ".xhtml" }) { self = try addingChapter(chapter) }
+    public init(metadata: PublicationMetadata, chapters: [BookChapter], pathLayout: PathLayout = .init()) throws {
+        self.init(metadata: metadata, pathLayout: pathLayout)
+        for chapter in BookChapter.assigningIDs(chapters, path: { pathLayout.path(pathLayout.chapters, $0 + ".xhtml") })
+        { self = try addingChapter(chapter) }
     }
 
     public func addingChapter(_ chapter: BookChapter) throws -> Self {
@@ -122,6 +128,7 @@ extension EBOOK {
         ext: String,
         start: Int = 1
     ) throws -> (id: String, path: String) {
+        try pathLayout.validate(directory)
         var number = start
         while true {
             let id = "\(prefix)-\(number)"
@@ -135,8 +142,43 @@ extension EBOOK {
         }
     }
 
+    func nextChapterID(explicitPath: String?) -> String {
+        assetRegistry().nextChapterID {
+            explicitPath == nil ? pathLayout.path(pathLayout.chapters, $0 + ".xhtml") : nil
+        }
+    }
+
+    func addingChapter(explicitPath: String?, document: Document) throws -> Self {
+        guard explicitPath == nil else { return try addingChapter(document) }
+        let directory = pathLayout.chapters
+        try pathLayout.validate(directory)
+        var chapter = document
+        func available(_ stem: String) throws -> String {
+            var number = 1
+            while true {
+                let file = stem + (number == 1 ? "" : "-\(number)") + ".xhtml"
+                let path = pathLayout.path(directory, file)
+                do {
+                    try checkAvailability(id: chapter.id, path: path)
+                    return path
+                } catch Failure.duplicatePath { number += 1 }
+            }
+        }
+        if pathLayout.naming == .sequential {
+            chapter.path = pathLayout.path(directory, chapter.id + ".xhtml")
+            return try addingChapter(chapter)
+        }
+        let stem = pathLayout.stem(label: chapter.title, data: nil) ?? chapter.id
+        chapter.path = try available(stem)
+        let result = try addingChapter(chapter)
+        guard pathLayout.naming == .contentHash else { return result }
+        let bytes = try result.documents[documents.count].root.data()
+        let hash = pathLayout.stem(label: chapter.title, data: bytes) ?? chapter.id
+        return try result.movingChapter(id: chapter.id, to: available(hash))
+    }
+
     func assetRegistry() -> BookAssets {
-        let assets = BookAssets()
+        let assets = BookAssets(layout: pathLayout)
         for document in documents { assets.reserve(document.id, path: document.path) }
         for item in resources {
             switch item.source {
@@ -158,10 +200,11 @@ extension EBOOK {
         _ data: Data,
         type: MediaType?,
         kind: AssetKind,
-        prefix: String?
+        prefix: String?,
+        label: String? = nil
     ) throws -> BookAssets.File {
         do {
-            return try assets.register(data, type: type, kind: kind, prefix: prefix)
+            return try assets.register(data, type: type, kind: kind, prefix: prefix, label: label)
         } catch BookAssetError.invalidResource(let id) { throw Failure.invalidResource(id) }
     }
 

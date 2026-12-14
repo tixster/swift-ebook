@@ -1,4 +1,8 @@
-public import Foundation
+#if canImport(FoundationEssentials)
+    public import FoundationEssentials
+#else
+    public import Foundation
+#endif
 
 extension PublicationMediaType {
     public var isVector: Bool { normalized == Self.svg.rawValue }

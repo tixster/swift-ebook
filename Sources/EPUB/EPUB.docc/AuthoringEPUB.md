@@ -289,3 +289,24 @@ can declare prefixes through `metadataPrefixes`. Inspect
 `packageMetadata.entries` when the order and attributes of native entries
 matter. Use the shared `metadata` projection to work with bibliographic
 fields across formats.
+
+
+## Choose chapter paths and CSS
+
+```swift
+import EPUB
+
+let layout = EPUB.PathLayout(chapters: "Text", images: "Images", stylesheets: "CSS", naming: .slug)
+let guide = try EPUB.Builder(title: "Guide", language: .english, pathLayout: layout)
+    .addStylesheet(css: ".intro { margin-top: 2em; }")
+    .addChapter(title: "First steps", blocks: [
+        .paragraph("Welcome").attributes(["class": "intro"]).style("text-align: center")
+    ])
+    .build()
+```
+
+The generated chapter at `Text/first-steps.xhtml` links to `../CSS/style.css`.
+The manifest ID stays independent of naming. The default layout preserves
+sequential names. Choose `.uuid` for random names or `.contentHash` for
+content-based filenames. Paths are relative to the OPF directory. On a
+reopened book, set `pathLayout` before adding chapters or assets.

@@ -1,7 +1,12 @@
 public import EBOOKCore
 import EPUB
 public import FB2
-public import Foundation
+
+#if canImport(FoundationEssentials)
+    public import FoundationEssentials
+#else
+    public import Foundation
+#endif
 
 extension EBOOK {
     /// Output format and packaging for a serialized book.

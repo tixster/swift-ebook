@@ -77,9 +77,9 @@ import EBOOK
 import Foundation
 
 let input = URL(fileURLWithPath: "novel.epub")
-let format = try EBOOK.detectFormat(of: input)
-let metadata = try EBOOK.readMetadata(from: input)
-let cover = try EBOOK.readCover(from: input)
+let info = try EBOOK.inspect(input)
+print(info.format, info.title ?? "", info.chapterCount ?? 0)
+let cover = info.cover
 
 let book = try EBOOK(contentsOf: input)
 let text = book.plainText()
@@ -88,8 +88,9 @@ for warning in result.warnings { print(warning) }
 try result.write(to: URL(fileURLWithPath: "novel.fb2.zip"))
 ```
 
-For catalog scans, use the static readers on their own. FB2 metadata reading
-stops after the description. Opening a book for editing loads the full model.
+Call `EBOOK.inspect(input, including: [.metadata, .chapterCount])` to skip
+cover extraction. Inspection uses one native reader and accepts a URL or Data.
+For a partial FB2 parse, `EBOOK.readMetadata(from: input)` stops after the description. Opening a book for editing loads the full model.
 See [authoring and conversion](Sources/EBOOK/EBOOK.docc/AuthoringAndConversion.md)
 for link rewriting and the scope of conversion warnings.
 
@@ -151,6 +152,67 @@ Base64 in chunks. FB2 ZIP input decompresses the complete XML entry. The cache
 budget covers retained resource bytes only. Defaults disable caching and impose
 no additional input limits. To stream a native attachment to disk, call
 `try item.write(to: newFile)`. Protected EPUB fonts require a full decode.
+
+### Navigate and search without importing the editable model
+
+```swift
+import EBOOK
+import Foundation
+
+func findPassage(in input: URL) async throws {
+    let reader = try EBOOK.Reader(contentsOf: input)
+    let contents = try reader.tableOfContents()
+    if let start = contents.first?.locator {
+        let position = try reader.resolve(start)
+        print(position.chapter.title, position.textOffset)
+        let next = try reader.nextChapter(after: start.chapterID)
+        print(next?.title ?? "")
+    }
+    for try await hit in reader.search("river", options: [.caseInsensitive], limit: 10) {
+        let bookmark = try JSONEncoder().encode(hit.locator)
+        print(hit.context, bookmark.count, try reader.progress(at: hit.locator))
+    }
+}
+```
+
+Use `reader.chapters.ids` and `reader.chapter(id:)` for direct access.
+Contents entries can lack a locator, including nested FB2 sections without IDs
+and EPUB links outside the primary reading order. Store a `BookLocator` with
+the book edition. Its UTF-16 offset is relative to the start of the chapter
+or the first text at its fragment. Resolution returns an absolute offset in
+the chapter’s `plainText()`. Progress weights each chapter equally.
+
+Search buffers matches from one primary chapter at a time and checks cancellation
+between chapters and results. The limit caps returned matches. Supplementary
+documents require the editable model.
+
+### Follow links and display a chapter
+
+```swift
+import EBOOK
+
+func display(_ reader: EBOOK.Reader, chapterID: String, href: String, isNote: Bool) throws {
+    if isNote {
+        let note = try reader.resolveNote(href, from: chapterID)
+        print(note.note.blocks.map(\.plainText))
+    } else if let target = try reader.resolveLink(href, from: chapterID) {
+        let position = try reader.resolve(target)
+        print(position.chapter.title, position.textOffset)
+    }
+    let html = try reader.chapterHTML(id: chapterID)
+    print(html.utf8.count)
+}
+```
+
+`resolveLink` returns nil for external links and destinations outside the primary
+reading order. Use `resolveNote` for note references, including supplementary
+documents. For a short excerpt use `reader.preview(maxCharacters: 250)`.
+For text-weighted progress, `reader.textProgress(at:)` reads all primary chapters.
+
+`chapterHTML` outputs XHTML for EPUB HTML/XHTML chapters and FB2 sections.
+It embeds directly referenced local images by default. Pass a `resourceURL`
+closure to supply application URLs for local assets instead. Scripts and remote
+links can remain in the markup. Treat the result as untrusted when displaying it.
 
 Run the optional benchmark with a local book:
 
@@ -225,6 +287,27 @@ print(fb2.textBodies.flatMap(\.sections).flatMap(\.paragraphs).map(\.plainText))
 
 Both readers also take `Data`. EPUB can select an OPF rootfile with
 `packagePath:`; FB2 can select a file from a ZIP with `archiveEntry:`.
+
+### Manage chapters
+
+```swift
+import EBOOK
+
+func revise(_ book: EBOOK) throws -> EBOOK {
+    try book.removingChapter(id: "preface")
+        .reorderingChapter(id: "intro", to: 0)
+        .renamingChapter(id: "intro", title: "Introduction")
+        .mergingChapters(ids: ["part-1", "part-2"])
+}
+```
+
+Indices count primary chapters from zero. Reordering sorts sibling navigation
+entries and leaves supplementary slots in place. Removal preserves resources
+and refuses the last chapter or a chapter with known incoming document or CSS
+links. Merging keeps the first chapter’s ID, title, and path. It rebases static
+links and rejects duplicate anchors, script elements, and custom base URLs
+in the selected XHTML chapters. Styles from joined chapters can affect the
+whole merged document.
 
 ### Create a book directly and convert it
 
@@ -305,6 +388,44 @@ Complete XHTML documents keep their original headings.
 FB2 uses the first heading as the section title, or generates one from the
 chapter title by default. With `includeTitleHeading: false` and no leading heading,
 the section has no title and may be absent from the reader's table of contents.
+
+### Customize filenames and block attributes
+
+```swift
+import EPUB
+
+let layout = EPUB.PathLayout(
+    chapters: "Text", images: "Images", stylesheets: "Styles",
+    fonts: "Fonts", attachments: "Resources", naming: .slug
+)
+let edition = try EPUB.Builder(title: "Trail Guide", language: .english, pathLayout: layout)
+    .addStylesheet(css: ".lead { font-weight: bold; }")
+    .addChapter(title: "First Day", blocks: [
+        .heading("First Day").attributes(["id": "day-one"]),
+        .paragraph("Start early.", attributes: ["class": "lead"]).style("color: teal"),
+        .quote([.paragraph("Follow the ridge.")]).attributes(["lang": "en"])
+    ])
+    .build()
+```
+
+The first chapter is stored as `Text/first-day.xhtml`. The chapter ID remains
+`chapter-1`. The same layout works with `EBOOK`, `EBOOK.Builder`, and the
+`EPUB` and `EBOOK` chapter-array initializers. Set `book.pathLayout` after
+opening an existing publication to configure future additions. Explicit paths
+and existing files are preserved. The layout is not serialized as metadata.
+
+Use decoded directories relative to the package. An empty string selects its
+root. Configure `audio` and `video` separately. The default `.sequential`
+keeps the original filenames. Use `.slug` for titles and asset labels,
+`.uuid` for random names, or `.contentHash` for a stable FNV-1a fingerprint
+of the generated chapter markup or asset bytes at insertion. Hashes are
+for naming only. Later edits keep the path. Collisions receive numeric suffixes.
+
+Use `.attributes(_:)` on blocks to add XHTML attributes and `.style(_:)` to
+set inline CSS. Generated URLs and structural attributes take priority.
+FB2 supports a subset, including paragraph IDs, language and style.
+Clients with exhaustive switches over `BookBlock` should handle the new
+`.attributed` case.
 
 ### Add complete XHTML documents
 

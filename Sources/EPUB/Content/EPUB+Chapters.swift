@@ -1,5 +1,10 @@
 public import EBOOKCore
-public import Foundation
+
+#if canImport(FoundationEssentials)
+    public import FoundationEssentials
+#else
+    public import Foundation
+#endif
 
 extension EPUB {
     /// Builds a native publication from portable chapters, preserving chapter order.
@@ -8,9 +13,17 @@ extension EPUB {
         title: String,
         language: LanguageTag,
         authors: [String] = [],
-        chapters: [BookChapter]
+        chapters: [BookChapter],
+        pathLayout: PathLayout = .init()
     ) throws {
-        try self.init(version: version, title: title, language: language.rawValue, authors: authors, chapters: chapters)
+        try self.init(
+            version: version,
+            title: title,
+            language: language.rawValue,
+            authors: authors,
+            chapters: chapters,
+            pathLayout: pathLayout
+        )
     }
 
     public init(
@@ -18,10 +31,20 @@ extension EPUB {
         title: String,
         language: String,
         authors: [String] = [],
-        chapters: [BookChapter]
+        chapters: [BookChapter],
+        pathLayout: PathLayout = .init()
     ) throws {
-        let builder = Builder(title: title, language: language, authors: authors, version: version)
-        for chapter in BookChapter.assigningIDs(chapters, path: XHTMLContentDocument.path) {
+        let builder = Builder(
+            title: title,
+            language: language,
+            authors: authors,
+            version: version,
+            pathLayout: pathLayout
+        )
+        for chapter in BookChapter.assigningIDs(
+            chapters,
+            path: { pathLayout.path(pathLayout.chapters, XHTMLContentDocument.path(for: $0)) }
+        ) {
             try builder.addChapter(chapter)
         }
         self = try builder.build()
@@ -66,7 +89,13 @@ extension EPUB {
     ) throws -> Self {
         try edit { editor in
             let assets = editor.registry(for: self)
-            let file = try assets.register(data, type: mediaType, kind: .image, prefix: "\(chapterID)-image")
+            let file = try assets.register(
+                data,
+                type: mediaType,
+                kind: .image,
+                prefix: "\(chapterID)-image",
+                label: alternativeText
+            )
             try editor.install(assets)
             try editor.appendImage(file, in: chapterID, alt: alternativeText, attributes: attributes, book: self)
         }
@@ -129,7 +158,7 @@ extension EPUB {
         assets: BookAssets,
         version: Version
     ) throws -> XHTMLContentDocument {
-        let id = input.id ?? assets.nextChapterID(path: XHTMLContentDocument.path)
+        let id = input.id ?? assets.nextChapterID(path: assets.defaultEPUBPath)
         var document = XHTMLContentDocument(id: id, title: input.title, contentBlocks: [])
         let blocks = try assets.resolve(input.displayBlocks, id: id, binary: false, players: version == .epub3)
         document.portableContent = try blocks.map { try xhtml($0, version: version) }
@@ -150,6 +179,17 @@ extension EPUB {
             return tag("p", [.element(.init(.image, attributes: attrs))])
         }
         switch block {
+        case let .attributed(inner, attrs):
+            let value = try xhtml(inner, version: version)
+            guard case let .element(node) = value else { return value }
+            return .element(
+                .init(
+                    node.kind,
+                    children: node.children,
+                    attributes: node.attributes.merging(attrs) { original, _ in original },
+                    linkRole: node.linkRole
+                )
+            )
         case let .paragraph(text): return tag("p", text)
         case let .heading(level, text):
             guard (1...6).contains(level) else { throw RichTextError.invalidHeadingLevel(level) }
@@ -184,9 +224,9 @@ extension EPUB {
 }
 
 extension EPUB.Builder {
-    func registry() -> BookAssets {
-        let registry = BookAssets()
-        for document in contentDocuments { registry.reserve(document.id, path: document.path) }
+    func registry(includingChapters: Bool = true) -> BookAssets {
+        let registry = BookAssets(layout: pathLayout)
+        for document in contentDocuments where includingChapters { registry.reserve(document.id, path: document.path) }
         for item in assets {
             switch item.source {
             case let .file(path, bytes): registry.include(item.id, path: path, type: item.mediaType) { bytes }

@@ -1,5 +1,10 @@
 public import EBOOKCore
-public import Foundation
+
+#if canImport(FoundationEssentials)
+    public import FoundationEssentials
+#else
+    public import Foundation
+#endif
 
 extension FB2 {
     /// Builds a native FictionBook with one main-body section per chapter.
@@ -121,10 +126,12 @@ extension FB2 {
         var blocks = try assets.resolve(chapter.displayBlocks, id: id, binary: true)
         var title: String?
         var formattedTitle: BlockTitle?
-        if case let .heading(level, text) = blocks.first {
+        if case let .heading(level, text) = blocks.first?.baseBlock {
             guard (1...6).contains(level) else { throw RichTextError.invalidHeadingLevel(level) }
             title = blocks.first?.plainText
-            formattedTitle = BlockTitle([.paragraph(.init(content: text))])
+            formattedTitle = BlockTitle([
+                .paragraph(.init(content: text, attributes: blocks.first?.fb2Attributes ?? [:]))
+            ])
             blocks.removeFirst()
         }
         return Section(id: id, title: title, content: try sectionContent(blocks), formattedTitle: formattedTitle)
@@ -139,9 +146,11 @@ extension FB2 {
             prose = []
         }
         for block in blocks {
-            if case let .section(anchor, children) = block {
+            if case let .section(anchor, children) = block.baseBlock {
                 flush()
-                sections.append(Section(id: anchor, content: try sectionContent(children)))
+                sections.append(
+                    Section(id: anchor ?? block.blockAttributes["id"], content: try sectionContent(children))
+                )
             } else {
                 prose += try nativeBlocks(block)
             }
@@ -153,6 +162,20 @@ extension FB2 {
 
     private static func nativeBlocks(_ block: BookBlock) throws -> [Section.Block] {
         switch block {
+        case .attributed:
+            var parts = try nativeBlocks(block.baseBlock)
+            switch parts.first {
+            case let .richParagraph(text, attrs):
+                parts[0] = .richParagraph(
+                    text,
+                    attributes: attrs.merging(block.fb2Attributes) { original, _ in original }
+                )
+            case let .subtitle(line):
+                let attrs = line.attributes.merging(block.fb2Attributes) { original, _ in original }
+                parts[0] = .subtitle(.init(content: line.content, attributes: attrs))
+            default: break
+            }
+            return parts
         case let .paragraph(text): return [.richParagraph(text)]
         case let .heading(level, text):
             guard (1...6).contains(level) else { throw RichTextError.invalidHeadingLevel(level) }

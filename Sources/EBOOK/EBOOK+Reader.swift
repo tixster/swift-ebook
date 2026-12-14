@@ -1,7 +1,12 @@
 public import EBOOKCore
 import EPUB
 import FB2
-public import Foundation
+
+#if canImport(FoundationEssentials)
+    public import FoundationEssentials
+#else
+    public import Foundation
+#endif
 
 extension EBOOK {
     /// Read-only, on-demand access. EPUB keeps its archive open. FB2 retains the parsed XML
@@ -18,12 +23,12 @@ extension EBOOK {
             }
         }
 
-        private enum Source: Sendable {
+        enum Source: Sendable {
             case epub(EPUB)
             case fb2(FB2)
         }
 
-        private let source: Source
+        let source: Source
         private let cache: ResourceCache
         public let metadata: PublicationMetadata
         public let format: Format
@@ -61,11 +66,13 @@ extension EBOOK {
                 let entries = book.readingOrder.compactMap { entry -> EPUB.Resource? in
                     guard entry.isLinear, let item = manifest[entry.resourceID],
                         case .archive = item.location, item.id != book.navigationDocument?.id,
-                        [MediaType.xhtml, MediaType.html, MediaType.svg, MediaType.dtbook].contains(item.publicationMediaType)
+                        [MediaType.xhtml, MediaType.html, MediaType.svg, MediaType.dtbook].contains(
+                            item.publicationMediaType
+                        )
                     else { return nil }
                     return item
                 }
-                chapters = Chapters(count: entries.count) { i in
+                chapters = Chapters(ids: entries.map(\.id)) { i in
                     let item = entries[i]
                     guard case let .archive(path) = item.location else { throw Failure.invalidDocument(item.id) }
                     let data = try cache.read(item.id) { try book.resourceData(id: item.id) }
@@ -82,11 +89,15 @@ extension EBOOK {
             case let .fb2(book):
                 metadata = book.metadata
                 let entries = book.chapterIndex
-                chapters = Chapters(count: entries.count) { i in
+                var used = Set(entries.compactMap(\.id))
+                let ids = entries.enumerated().map { index, entry in
+                    entry.id ?? EBOOK.allocateID("chapter-1-\(index + 1)", used: &used)
+                }
+                chapters = Chapters(ids: ids) { i in
                     let entry = entries[i]
                     return try book.readChapter(entry.index) { section in
                         Document(
-                            id: entry.id ?? "chapter-1-\(i + 1)",
+                            id: ids[i],
                             title: entry.title ?? "Chapter \(i + 1)",
                             path: "section-\(i + 1).xml",
                             mediaType: .xml,
@@ -100,7 +111,21 @@ extension EBOOK {
         /// Primary reading order. Documents contain native markup, including FB2 section elements.
         public struct Chapters: AsyncSequence, Sendable {
             public typealias Element = EBOOK.Document
-            public let count: Int
+            public let ids: [String]
+            public var count: Int { ids.count }
+            private let indicesByID: [String: Int]
+
+            fileprivate init(ids: [String], load: @escaping @Sendable (Int) throws -> Element) {
+                self.ids = ids
+                self.load = load
+                indicesByID = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+            }
+
+            func index(of id: String) throws -> Int {
+                guard let index = indicesByID[id] else { throw EBOOK.Failure.unknownDocument(id) }
+                return index
+            }
+
             fileprivate let load: @Sendable (Int) throws -> Element
 
             public func chapter(at index: Int) throws -> Element {

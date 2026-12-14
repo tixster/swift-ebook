@@ -7,6 +7,15 @@ struct FB2ContentImport {
     private let nativeIDs: [[UInt8]: String]
     private let resources: [[UInt8]: String]
     private let stylesheets: [String]
+    private var preserveFragments = false
+
+    /// A single reader section keeps native fragment links for resolveLink and resolveNote.
+    init(readerAssets: [[UInt8]: String]) {
+        nativeIDs = [:]
+        resources = readerAssets
+        stylesheets = []
+        preserveFragments = true
+    }
 
     init(chapters: [EBOOK.Document], resources assets: [EBOOK.Resource]) {
         var nativeIDs: [[UInt8]: String] = [:]
@@ -184,7 +193,9 @@ struct FB2ContentImport {
         case .a:
             if let url = source.linkedAttribute(MarkupAttribute.href.rawValue, inherited: scope) {
                 if let id = EBOOK.fragmentID(url) {
-                    if let destination = nativeIDs[Array(id.utf8)] {
+                    if preserveFragments {
+                        attributes[.href] = url
+                    } else if let destination = nativeIDs[Array(id.utf8)] {
                         attributes[.href] =
                             (destination == path ? "" : PublicationURL.href(for: destination, relativeTo: path))
                             + fragmentHref(id)

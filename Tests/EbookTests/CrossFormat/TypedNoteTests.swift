@@ -1,3 +1,4 @@
+import EBOOK
 import EBOOKCore
 import EPUB
 import FB2
@@ -223,4 +224,24 @@ private func links(in blocks: [TextBlock]) -> [RichText.Inline] {
         }
     }
     return blocks.flatMap { visit($0.content) }
+}
+
+@Test(arguments: [EPUB.Version.epub2, .epub3])
+func readerResolvesNativeEPUBNotes(_ version: EPUB.Version) throws {
+    let reader = try EBOOK.Reader(data: typedEPUB(version: version).data())
+    let href = "footnotes.xhtml#note-source"
+    let result = try reader.resolveNote(href, from: "first")
+    #expect(result.note.blocks.first?.plainText == "A formatted footnote.")
+    #expect(result.backlinks.count == 2)
+    #expect(try reader.resolveLink(href, from: "first") == nil)
+}
+
+@Test(arguments: [FB2.Container.xml, .zip])
+func readerResolvesNativeFB2Notes(_ container: FB2.Container) throws {
+    let reader = try EBOOK.Reader(data: typedFB2().data(container: container))
+    let result = try reader.resolveNote("#note-source", from: "chapter")
+    #expect(result.note.blocks.first?.plainText == "A formatted footnote.")
+    #expect(result.backlinks.count == 2)
+    #expect(try reader.resolveLink("#note-source", from: "chapter") == nil)
+    #expect(try reader.resolveLink("#explicit-paragraph", from: "chapter")?.fragment == "explicit-paragraph")
 }

@@ -607,6 +607,7 @@ final class FB2Projection {
         var result: [String: String] = [:]
         result[.id] = element.id.flatMap { documentLinks[path]?.anchors[Array($0.utf8)] }
         result[.xmlLang] = element.attributes[.xmlLang] ?? element.attributes[.lang]
+        if element.tag == .p || element.tag.headingLevel != nil { result[.style] = element.attributes[.style] }
         return result
     }
 

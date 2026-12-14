@@ -57,6 +57,15 @@ and inline formatting. Rebuilding with `replacingBlocks(_:)` can discard
 unmodeled XML, custom attributes, and anchors. Use XML editing when those
 details matter. Native FB2 image references are fragment IDs.
 
+Set block attributes directly when creating XHTML. Inline CSS applies to
+the element and a class can reference rules from a linked stylesheet.
+
+```swift
+let lead = BookBlock.paragraph("Start here.", attributes: ["class": "lead"])
+    .attributes(["id": "start"])
+    .style("text-indent: 0")
+```
+
 Use typed tags and attributes or keep custom qualified XML names:
 
 ```swift

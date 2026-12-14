@@ -32,12 +32,13 @@ struct EPUBNotes {
     }
 
     mutating func replacingReferences(in content: [RichText], from sourceHref: String) throws -> [RichText] {
-        try NoteRegistry.replaceReferences(in: content) { reference in
+        let source = sourceHref.removingPercentEncoding ?? sourceHref
+        return try NoteRegistry.replaceReferences(in: content) { reference in
             let referenceID = registry.allocateID("note-ref")
             let entry = try registry.register(reference.note, backlink: "\(sourceHref)#\(referenceID)")
             let attributes = [
                 MarkupAttribute.id.rawValue: referenceID,
-                MarkupAttribute.href.rawValue: EPUBArchive.href(for: path) + fragmentHref(entry.anchor),
+                MarkupAttribute.href.rawValue: EPUBArchive.href(for: path, relativeTo: source) + fragmentHref(entry.anchor),
             ]
             return .element(
                 .init(

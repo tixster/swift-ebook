@@ -1,4 +1,9 @@
-public import Foundation
+#if canImport(FoundationEssentials)
+    public import FoundationEssentials
+    package import Foundation
+#else
+    public import Foundation
+#endif
 
 /// Local publication assets to select. MIME comparisons ignore case and parameters.
 public enum ResourceFilter: Equatable, Sendable {
