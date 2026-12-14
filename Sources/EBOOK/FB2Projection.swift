@@ -19,7 +19,7 @@ final class FB2Projection {
 
     private enum BodyGroup: Hashable {
         case main
-        case notes(String)
+        case notes
         case chapter(String)
     }
 
@@ -101,13 +101,16 @@ final class FB2Projection {
     func bodies(for documents: [Document]) throws -> [Element] {
         var bodies: [BodyGroup: Element] = [:]
         var orderedGroups: [BodyGroup] = []
+        var endnotes: [Node] = []
         for document in documents {
-            let body = try self.body(for: document)
+            var body = try self.body(for: document)
             let group: BodyGroup
             if document.readingOrder == .linear {
                 group = .main
             } else if let name = body.attributes[.name], ["notes", "comments"].contains(name) {
-                group = .notes(name)
+                group = .notes
+                body.attributes[.name] = "notes"
+                extractEndnotes(from: document, body: &body, into: &endnotes)
             } else {
                 group = .chapter(document.id)
             }
@@ -130,8 +133,38 @@ final class FB2Projection {
                 bodies[group] = body
             }
         }
+        // FictionBook reserves section[2]/section in the notes body for endnotes.
+        if var notes = bodies[.notes], !endnotes.isEmpty || notes.children.count > 1 {
+            let first = notes.children.isEmpty ? [.element(Element(.emptyLine))] : notes.children
+            notes.children = [.element(Element(.section, children: first))]
+            if !endnotes.isEmpty { notes.children.append(.element(Element(.section, children: endnotes))) }
+            bodies[.notes] = notes
+        }
         let additional = orderedGroups.filter { $0 != .main }.compactMap { bodies[$0] }
         return bodies[.main].map { [$0] + additional } ?? additional
+    }
+
+    private func extractEndnotes(from document: Document, body: inout Element, into endnotes: inout [Node]) {
+        let source = document.root[child: .body] ?? document.root
+        if !roles(source).isDisjoint(with: ["endnotes", "rearnotes", "endnote", "rearnote"]) {
+            endnotes += body.children
+            body.children = []
+        } else if var wrapper = body[child: .section] {
+            let anchors = documentLinks[document.path]?.anchors ?? [:]
+            let ids = Set(source.elements.compactMap { element -> String? in
+                guard !roles(element).isDisjoint(with: ["endnote", "rearnote"]), let id = element.id else { return nil }
+                return anchors[Array(id.utf8)]
+            })
+            wrapper.children.removeAll { node in
+                guard let id = node.element?.id, ids.contains(id) else { return false }
+                endnotes.append(node)
+                return true
+            }
+            if wrapper.elements.allSatisfy({ $0.tag == .title }) {
+                wrapper.children.append(.element(Element(.emptyLine)))
+            }
+            body.children = [.element(wrapper)]
+        }
     }
 
     func body(for document: Document) throws -> Element {
@@ -217,7 +250,11 @@ final class FB2Projection {
 
     // FB2 allows either subsections or prose. Group adjacent prose when both occur.
     private func sectionContent(_ children: [Node], from path: String) -> [Element] {
-        guard children.contains(where: { $0.element?.tag == .section }) else {
+        func isSection(_ node: Node) -> Bool {
+            guard let element = node.element else { return false }
+            return element.tag == .section || (element.tag == .aside && !roles(element).isDisjoint(with: ["footnote", "endnote"]))
+        }
+        guard children.contains(where: isSection) else {
             return blocks(children, from: path)
         }
         var result: [Element] = []
@@ -230,7 +267,7 @@ final class FB2Projection {
             result.append(Element(.section, children: content.map(Node.element)))
         }
         for node in children {
-            guard let section = node.element, section.tag == .section else {
+            guard isSection(node), let section = node.element else {
                 prose.append(node)
                 continue
             }

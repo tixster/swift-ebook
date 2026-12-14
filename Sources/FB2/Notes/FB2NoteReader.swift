@@ -11,7 +11,13 @@ struct FB2NoteReader {
             target.matches(.section, in: FB2TextMarkup.namespace) || paragraph(for: target) != nil
             ? target : path.dropLast().reversed().first { paragraph(for: $0) != nil } ?? target
         let content = blocks(in: container)
-        return try NoteReading.resolve(at: location, blocks: content) { link in
+        let body = path.first
+        let sections = body?.all(.section, in: FB2TextMarkup.namespace) ?? []
+        let endnote =
+            body?.attributes[.name] == "comments"
+            || (body?.attributes[.name] == "notes" && sections.count >= 2 && path.count >= 3 && path[1] == sections[1]
+                && path[2].tag == .section)
+        return try NoteReading.resolve(at: location, blocks: content, kind: endnote ? .endnote : .footnote) { link in
             guard link.kind == .link, link.linkRole != .noteReference, let href = link.href,
                 let fragment = FB2LinkValidator.fragment(from: href),
                 let target = anchor(fragment)?.last

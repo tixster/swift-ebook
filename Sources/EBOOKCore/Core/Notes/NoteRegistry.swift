@@ -2,11 +2,11 @@ package struct NoteRegistry {
     package struct Entry {
         package let note: Note
         package let anchor: String
-        package let number: Int
         package fileprivate(set) var backlinks: [String]
     }
 
     package private(set) var entries: [Entry] = []
+    private var counter = NoteCounter()
     private var indices: [String: Int] = [:]
     private var reservedIDs: Set<String>
     private var noteAnchors: Set<String> = []
@@ -48,7 +48,6 @@ package struct NoteRegistry {
         let entry = Entry(
             note: note,
             anchor: allocateID("note-\(note.id)"),
-            number: entries.count + 1,
             backlinks: [backlink]
         )
         noteAnchors.formUnion(identifiers)
@@ -58,8 +57,10 @@ package struct NoteRegistry {
         return entry
     }
 
-    package static func label(for reference: NoteReference, number: Int) -> [RichText] {
-        reference.label ?? [.text("[\(number)]")]
+    package mutating func label(for reference: NoteReference) -> [RichText] {
+        if let label = reference.label { return label }
+        let number = counter.number(for: reference.note.id)
+        return [.text("[\(number)]")]
     }
 
     package static func containsReference(in content: [RichText]) -> Bool {

@@ -108,7 +108,7 @@ struct FB2ContentWriter {
                 return .element(
                     .init(
                         .link,
-                        children: NoteRegistry.label(for: reference, number: entry.number),
+                        children: notes.label(for: reference),
                         attributes: [MarkupAttribute.href.rawValue: fragmentHref(entry.anchor)],
                         linkRole: .noteReference
                     )
@@ -121,8 +121,8 @@ struct FB2ContentWriter {
         return try RichTextXML.element(tag, attributes: attributes, content: FB2TextMarkup.write(content))
     }
 
-    mutating func automaticNotes() throws -> String {
-        let entries = notes.entries
+    mutating func automaticNotes(kind: Note.Kind = .footnote) throws -> String {
+        let entries = notes.entries.filter { $0.note.kind == kind }
         return try entries.map { entry in
             try registerIdentifier(entry.anchor)
             let paragraphs = try entry.note.blocks.map { block in

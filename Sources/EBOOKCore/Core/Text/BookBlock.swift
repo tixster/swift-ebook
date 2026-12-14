@@ -134,4 +134,9 @@ extension RichText {
     public static func footnote(_ text: String) -> Self {
         Note(text: text).reference()
     }
+
+    /// A single-use endnote with literal text.
+    public static func endnote(_ text: String) -> Self {
+        Note(text: text, kind: .endnote).reference()
+    }
 }

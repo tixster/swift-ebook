@@ -1,5 +1,8 @@
 /// A note that can be referenced from one or more places in a book.
 public struct Note: Equatable, Sendable {
+    public enum Kind: String, Sendable { case footnote, endnote }
+
+    public let kind: Kind
     public let id: String
     public let blocks: [TextBlock]
 
@@ -8,12 +11,14 @@ public struct Note: Equatable, Sendable {
     /// - Parameters:
     ///   - id: Identifier used to address this item.
     ///   - blocks: Content blocks in reading order.
-    public init(id: String, blocks: [TextBlock]) {
+    ///   - kind: The semantic role of the note in the publication.
+    public init(id: String, blocks: [TextBlock], kind: Kind = .footnote) {
+        self.kind = kind
         self.id = id
         self.blocks = blocks
     }
 
-    /// If no label is supplied, the book assigns a number in order of first reference.
+    /// If no label is supplied, the book assigns a number in order of first unlabeled reference.
     ///
     /// - Parameters:
     ///   - label: Human-readable label displayed for the entry.
@@ -83,9 +88,9 @@ public struct ResolvedNote: Equatable, Sendable {
     public let note: Note
     public let backlinks: [NoteBacklink]
 
-    package init(location: NoteLocation, blocks: [TextBlock], backlinks: [NoteBacklink]) {
+    package init(location: NoteLocation, blocks: [TextBlock], kind: Note.Kind, backlinks: [NoteBacklink]) {
         self.location = location
-        self.note = Note(id: location.anchor ?? "", blocks: blocks)
+        self.note = Note(id: location.anchor ?? "", blocks: blocks, kind: kind)
         self.backlinks = backlinks
     }
 }

@@ -46,6 +46,9 @@ and ``LinkDiagnostic`` to inspect broken internal references.
 
 ### Content and markup
 
+- ``NoteParser``
+- ``NoteGlossary``
+- ``NoteParseError``
 - ``BookChapter``
 - ``BookAssetError``
 - ``BookBlock``

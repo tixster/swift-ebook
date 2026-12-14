@@ -38,12 +38,13 @@ struct EPUBNotes {
             let entry = try registry.register(reference.note, backlink: "\(sourceHref)#\(referenceID)")
             let attributes = [
                 MarkupAttribute.id.rawValue: referenceID,
-                MarkupAttribute.href.rawValue: EPUBArchive.href(for: path, relativeTo: source) + fragmentHref(entry.anchor),
+                MarkupAttribute.href.rawValue: EPUBArchive.href(for: path, relativeTo: source)
+                    + fragmentHref(entry.anchor),
             ]
             return .element(
                 .init(
                     .link,
-                    children: NoteRegistry.label(for: reference, number: entry.number),
+                    children: registry.label(for: reference),
                     attributes: attributes,
                     linkRole: .noteReference
                 )
@@ -65,10 +66,11 @@ struct EPUBNotes {
             switch version {
             case .epub2:
                 tag = .div
+                if entry.note.kind == .endnote { attributes[.class] = "endnote" }
             case .epub3:
-                tag = .aside
-                attributes[.epubType] = "footnote"
-                attributes[.role] = "doc-footnote"
+                tag = entry.note.kind == .footnote ? .aside : .section
+                attributes[.epubType] = entry.note.kind.rawValue
+                if entry.note.kind == .footnote { attributes[.role] = "doc-footnote" }
             }
 
             let backlinks: [RichText] = entry.backlinks.enumerated().flatMap { index, href -> [RichText] in

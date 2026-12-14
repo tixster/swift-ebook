@@ -53,19 +53,61 @@ let blocks = try BookBlock.parse("""
     """)
 ```
 
-Definitions occupy one line each and can precede or follow the references.
-Keys are case-sensitive and cannot contain whitespace. Each call creates
-its own notes. References to one key in that call share a note and its number,
-even when their labels differ. Numbering follows first use, including labeled
-notes. The writer assigns numbers when building the book.
+Definitions may precede or follow a reference. Indent continuation lines by
+four spaces or one tab. A blank line before a continuation starts another
+paragraph. Note bodies support `**bold**`, `*italic*`, and literal `\*`.
+Ordinary prose and link labels retain their asterisks.
 
-Escape `[`, `]`, `{`, `}`, `^`, or `\` with a backslash. For example,
-`try RichText.parse(#"\[^1]"#)` produces literal `[^1]`. Keep inline labels
-and note bodies on a single line and escape literal opening brackets in them.
-Note bodies are plain text. Nested notes and general Markdown are unsupported.
+```swift
+let blocks = try BookBlock.parse("""
+    Cross here.[^bridge]
 
-The parser removes definition lines and throws ``NoteParseError`` for a missing,
-duplicate, or empty definition. Unused definitions produce no output.
+    [^bridge]: **History.** The first bridge opened in 1905.
+
+        The *current* bridge opened in 1986.
+    """)
+```
+
+Use a backslash to escape `[`, `]`, `{`, `}`, `^`, or `\`. For example,
+`try RichText.parse(#"\[^1]"#)` produces literal `[^1]`. Keep inline forms
+on a single line and escape literal opening brackets in them. Nested notes
+and general Markdown are unsupported.
+
+Keys are case-sensitive and cannot contain whitespace. The parser removes
+definition lines and throws ``NoteParseError`` for missing, duplicate, or empty
+definitions. Unused definitions produce no output.
+
+## Share a glossary and number chapters
+
+Pass the same ``NoteGlossary`` to ``RichText`` or ``BookBlock`` parsing calls
+to share definitions. Local keys cannot redefine glossary keys. Use
+`NoteGlossary(notes:)` to supply typed notes with different kinds.
+
+```swift
+let glossary = NoteGlossary(["route": "See the **northern** route."], kind: .endnote)
+var parser = NoteParser(glossary: glossary, scope: .book, style: .superscript)
+let first = try parser.parseChapter("Take the [ridge][^route].^[Check the weather.]")
+let second = try parser.parseChapter("Return the same way.[^route]")
+print(first[0].plainText)  // Take the ridge.¹
+print(second[0].plainText) // Return the same way.²
+```
+
+A label consumes no number by default. The first unlabeled use assigns the
+number and repeated uses keep it. Pass `countLabeled: true` to reserve a number
+at the first labeled use. Choose `.bracketed` for `[1]`, `.superscript` for `¹`,
+or `.asterisk` for a single `*` on every unlabeled reference.
+
+Call ``NoteParser/parseChapter(_:)`` once per chapter in reading order. The
+parser writes explicit labels into the returned blocks. Use `.chapter` to
+restart at one per call. Reparse after reordering chapters. The static
+parse methods leave automatic numbering to the writer. EBOOK generates a
+notes document per chapter, so use a single parser for continuous numbering.
+
+The default kind is `.footnote`. Pass `kind: .endnote` for local definitions
+and inline notes. Glossary entries keep their own kind. EPUB 3 uses
+`epub:type="footnote"` and `epub:type="endnote"`. Native EPUB 2 output uses a
+class for endnotes. FictionBook places endnotes under the second section of
+the notes body. Inspect `resolved.note.kind` after resolving a link.
 
 ## Retain repeated bibliographic fields
 

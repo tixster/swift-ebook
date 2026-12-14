@@ -46,7 +46,13 @@ final class EPUBNoteReader {
                 blocks = children
             }
         }
-        return try NoteReading.resolve(at: destination, blocks: blocks) { link in
+        let endnote = anchorPath.contains { element in
+            let types = element.attribute(.type, in: XMLNamespace.epub)?.split(whereSeparator: \.isWhitespace) ?? []
+            let roles = element.attributes[.role]?.split(whereSeparator: \.isWhitespace) ?? []
+            return types.contains("endnote") || types.contains("endnotes") || roles.contains("doc-endnote")
+                || roles.contains("doc-endnotes") || element.attributes[.class] == "endnote"
+        }
+        return try NoteReading.resolve(at: destination, blocks: blocks, kind: endnote ? .endnote : .footnote) { link in
             guard link.kind == .link, let href = link.href,
                 case let .local(backPath, fragment) = self.resolve(href, relativeTo: path, in: root),
                 let backDocument = try? self.document(at: backPath)

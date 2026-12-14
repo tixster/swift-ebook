@@ -433,16 +433,22 @@ extension FB2 {
         let main = try writer.bodyContents(body)
         let explicitNotes = try notesBody.map { try writer.bodyContents($0) } ?? ""
         let automaticNotes = try writer.automaticNotes()
-        if let notesBody, notesBody.sections.isEmpty && automaticNotes.isEmpty {
+        let endnotes = try writer.automaticNotes(kind: .endnote)
+        var sections = explicitNotes + automaticNotes
+        if !endnotes.isEmpty {
+            let first = sections.isEmpty ? "<empty-line/>" : sections
+            sections = "<section>\(first)</section><section>\(endnotes)</section>"
+        }
+        if let notesBody, notesBody.sections.isEmpty && sections.isEmpty {
             throw CreationError.missingField("notesBody/sections")
         }
         let notes =
-            notesBody == nil && automaticNotes.isEmpty
+            notesBody == nil && sections.isEmpty
             ? ""
             : try RichTextXML.element(
                 .body,
                 attributes: ["name": "notes", MarkupAttribute.xmlLang.rawValue: notesBody?.language].compactMapValues { $0 },
-                content: explicitNotes + automaticNotes
+                content: sections
             )
         let mainBody = try RichTextXML.element(
             .body,

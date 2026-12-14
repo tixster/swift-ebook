@@ -349,7 +349,21 @@ let blocks = try BookBlock.parse("""
 ```
 
 Use a label in brackets to make the words themselves the link. Without a label,
-the writer supplies a number. Blank lines separate paragraphs in `BookBlock.parse`.
+the writer supplies a number. Labeled links do not consume numbers by default.
+Blank lines separate paragraphs in `BookBlock.parse`. Indent a definition's
+continuation by four spaces. Note text accepts `**bold**` and `*italic*`.
+
+```swift
+let glossary = NoteGlossary(["route": "See the northern route."], kind: .endnote)
+var parser = NoteParser(glossary: glossary, scope: .book, style: .superscript)
+let first = try parser.parseChapter("Take the [ridge][^route].^[Check the weather.]")
+let second = try parser.parseChapter("Return the same way.[^route]")
+```
+
+Use one parser for the book, or set `scope: .chapter` to restart numbering.
+Set `SWIFT_EBOOK_NOTE_SAMPLES` to an existing directory when running
+`swift test --filter mixedNotesInTwoChapters` to write `Notes.epub` and `Notes.fb2`.
+
 See [Rich text and notes](Sources/EBOOKCore/EBOOKCore.docc/RichTextAndNotes.md)
 for escaping and definition rules.
 

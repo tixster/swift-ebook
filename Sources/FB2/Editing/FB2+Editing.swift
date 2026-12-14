@@ -236,7 +236,9 @@ extension FB2 {
             [.p, .poem, .subtitle, .cite, .emptyLine, .table].contains(element.tag)
         }
 
-        private typealias Additions = (notesBody: PublicationXML.Element?, binaries: [PublicationXML.Element])
+        private typealias Additions = (
+            footnotes: [PublicationXML.Element], endnotes: [PublicationXML.Element], binaries: [PublicationXML.Element]
+        )
 
         private func author(
             _ section: Section,
@@ -256,22 +258,40 @@ extension FB2 {
         }
 
         private static func additions(from writer: inout FB2ContentWriter) throws -> Additions {
-            let notes = try writer.automaticNotes()
-            let body = notes.isEmpty ? nil : try element("<body name=\"notes\">\(notes)</body>")
-            return (body, try writer.binaries.map { try element($0) })
+            func sections(_ markup: String) throws -> [PublicationXML.Element] {
+                markup.isEmpty ? [] : try element("<body>\(markup)</body>").all(.section)
+            }
+            let footnotes = try sections(writer.automaticNotes())
+            let endnotes = try sections(writer.automaticNotes(kind: .endnote))
+            return (footnotes, endnotes, try writer.binaries.map { try element($0) })
         }
 
         private func insert(_ additions: Additions) throws {
-            if let addedBody = additions.notesBody {
+            let footnotes = additions.footnotes
+            if !footnotes.isEmpty || !additions.endnotes.isEmpty {
                 let root = document.root
-                let notesBody = root.all(.body).first { $0.attributes[.name] == "notes" }
-                if let notesBody {
-                    for section in addedBody.all(.section) {
-                        try notesBody.insertChild(section)
+                let body = try root.all(.body).first { $0.attributes[.name] == "notes" }
+                    ?? root.insertChild(Self.element("<body name=\"notes\"/>"), before: root.first(.binary))
+                let existing = body.all(.section)
+                let grouped = existing.count == 2 && existing[1].first(.section) != nil
+                if !additions.endnotes.isEmpty && !grouped {
+                    let first = try body.insertChild(Self.element("<section/>"))
+                    for section in existing {
+                        try first.insertChild(section)
+                        try body.removeChild(section)
                     }
-                } else {
-                    try root.insertChild(addedBody, before: root.first(.binary))
+                    if existing.isEmpty && footnotes.isEmpty { try first.insertChild(Self.element("<empty-line/>")) }
+                    try body.insertChild(Self.element("<section/>"))
                 }
+                let groups = body.all(.section)
+                let first = grouped || !additions.endnotes.isEmpty ? groups[0] : body
+                if !footnotes.isEmpty, first != body, first.elements.count == 1,
+                    let placeholder = first.first(.emptyLine)
+                {
+                    try first.removeChild(placeholder)
+                }
+                for section in footnotes { try first.insertChild(section) }
+                for section in additions.endnotes { try groups[1].insertChild(section) }
             }
             for binary in additions.binaries { try document.root.insertChild(binary) }
         }

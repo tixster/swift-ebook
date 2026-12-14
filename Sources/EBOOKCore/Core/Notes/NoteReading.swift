@@ -2,6 +2,7 @@ package enum NoteReading {
     package static func resolve(
         at location: NoteLocation,
         blocks: [TextBlock],
+        kind: Note.Kind,
         backlink: (RichText.Inline) -> NoteBacklink?
     ) throws -> ResolvedNote {
         var backlinks: [NoteBacklink] = []
@@ -40,6 +41,6 @@ package enum NoteReading {
             return TextBlock(block.kind, content: children, attributes: block.attributes)
         }
         guard !content.isEmpty else { throw NoteResolutionError.emptyContent(location) }
-        return ResolvedNote(location: location, blocks: content, backlinks: backlinks)
+        return ResolvedNote(location: location, blocks: content, kind: kind, backlinks: backlinks)
     }
 }

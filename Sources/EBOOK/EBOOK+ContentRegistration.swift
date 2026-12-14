@@ -120,7 +120,7 @@ private struct ChapterNotes {
         element.attributes[.epubType] = "noteref"
         element.attributes[.href] = PublicationURL.href(for: path, relativeTo: source) + fragmentHref(entry.anchor)
         element.children = try BlockWriter.inline(
-            NoteRegistry.label(for: reference, number: entry.number),
+            registry.label(for: reference),
             insideLink: true
         )
     }
@@ -144,7 +144,8 @@ private struct ChapterNotes {
             }
             children.append(.element(.init(.p, children: links)))
             return .element(
-                .init(.section, attributes: [.id: entry.anchor, .epubType: "footnote"], children: children)
+                .init(entry.note.kind == .footnote ? .aside : .section,
+                    attributes: [.id: entry.anchor, .epubType: entry.note.kind.rawValue], children: children)
             )
         }
         return .init(id: id, title: "Notes", path: path, language: language, readingOrder: .nonLinear, content: content)

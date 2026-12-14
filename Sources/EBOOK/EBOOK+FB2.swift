@@ -22,6 +22,9 @@ extension EBOOK {
                 let id = Self.allocateID(rawID ?? "chapter-\(bodyIndex + 1)-\(index + 1)", used: &documentIDs)
                 let title = section[child: .title]?.text ?? (index == 0 ? fallback : nil) ?? "Chapter \(index + 1)"
                 var fragment = body
+                if body.attributes[.name] == "notes", index == 1, section[child: .section] != nil {
+                    fragment.attributes[.name] = "comments"
+                }
                 fragment.children = (index == 0 ? preamble : []) + [.element(section)]
                 return Document(id: id, title: title, readingOrder: readingOrder, root: fragment)
             }

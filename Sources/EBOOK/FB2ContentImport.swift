@@ -88,6 +88,19 @@ struct FB2ContentImport {
             )
             if element.tag == .section {
                 for (name, value) in projected.attributes { bodyAttributes[name] = value }
+                if let type = bodyAttributes[.epubType], type == "footnotes" || type == "endnotes" {
+                    func markNotes(_ node: Node) -> Node {
+                        guard var section = node.element, section.tag == .section else { return node }
+                        if section[child: .section] != nil {
+                            section.children = section.children.map(markNotes)
+                        } else {
+                            section.attributes[.epubType] = type == "endnotes" ? "endnote" : "footnote"
+                            if type == "footnotes" { section.name = "aside" }
+                        }
+                        return .element(section)
+                    }
+                    return projected.children.map(markNotes)
+                }
                 return projected.children
             }
             return [.element(projected)]
