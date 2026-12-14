@@ -30,7 +30,7 @@ in an existing book, including resolved note content and backlinks.
 
 ## Parse plain text with notes
 
-Use ``RichText/parse(_:)`` for inline content or ``BookBlock/parse(_:)`` for a
+Use ``RichText/parse(_:glossary:kind:)`` for inline content or ``BookBlock/parse(_:glossary:kind:)`` for a
 sequence of paragraphs separated by blank lines. Single line breaks remain
 in the text. Both methods recognize the same four forms.
 
