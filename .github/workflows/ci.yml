@@ -33,6 +33,8 @@ jobs:
           GIT_DEFAULT_HASH: sha256
         with:
           persist-credentials: false
+      - name: Install libxml2 headers
+        run: apt-get update && apt-get install -y --no-install-recommends libxml2-dev pkg-config
       - name: Show Swift version
         run: swift --version
       - name: Build and test

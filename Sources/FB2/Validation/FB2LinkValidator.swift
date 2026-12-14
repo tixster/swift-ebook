@@ -9,7 +9,7 @@ enum FB2LinkValidator {
         return id
     }
 
-    static func validate(_ root: PublicationXML.Element) -> [LinkDiagnostic] {
+    static func validate(_ root: PublicationXML.Element, change: FB2BlockReplacement? = nil) -> [LinkDiagnostic] {
         var ids: Set<[UInt8]> = []
         var links: [(path: String, href: String)] = []
         var path = [root.localName]
@@ -27,7 +27,7 @@ enum FB2LinkValidator {
             for child in element.elements {
                 counts[child.localName, default: 0] += 1
                 path.append("\(child.localName)[\(counts[child.localName, default: 0])]")
-                visit(child, path: &path)
+                visit(change?.applying(to: child) ?? child, path: &path)
                 path.removeLast()
             }
         }

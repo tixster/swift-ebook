@@ -56,7 +56,7 @@ extension EBOOK {
 
     private func payloadBytes() throws -> Int {
         var size = 0
-        for document in documents { size += try document.root.markup().utf8.count }
+        for document in documents { size += try document.root.data().count }
         for item in resources {
             if case let .file(_, bytes) = item.source { size += bytes.count }
         }

@@ -27,6 +27,8 @@ and ``LinkDiagnostic`` to inspect broken internal references.
 
 - <doc:PublicationQueries>
 - ``PublicationXPath``
+- ``PublicationXPathQueryable``
+- ``PublicationXPathResources``
 - ``ReadingLimits``
 - ``ImageInfo``
 

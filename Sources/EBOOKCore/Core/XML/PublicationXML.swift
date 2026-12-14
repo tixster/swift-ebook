@@ -1,18 +1,13 @@
+import XML2
+
 #if canImport(FoundationEssentials)
     package import FoundationEssentials
-    import class Foundation.NSObject
 #else
     package import Foundation
 #endif
-#if canImport(FoundationXML)
-    import FoundationXML
-#elseif canImport(FoundationEssentials)
-    import class Foundation.XMLParser
-    import protocol Foundation.XMLParserDelegate
-#endif
 
 /// Preserves the original XML structure, including unmodeled elements and ordered mixed content.
-package struct PublicationXML {
+package struct PublicationXML: ~Copyable {
     package struct ParseError: Error {
         package let line: Int
         package let column: Int
@@ -20,7 +15,7 @@ package struct PublicationXML {
     }
 
     package let root: Element
-    private let nodes: [Node]
+    private let document: XML2.XMLDocument
 
     package enum Scope {
         case document
@@ -28,99 +23,120 @@ package struct PublicationXML {
         case throughChild(name: String, namespace: String)
     }
 
-    package init(data: Data, scope: Scope = .document) throws {
-        if let location = XMLProlog.entityDeclaration(in: data) {
-            throw ParseError(line: location.line, column: location.column, isEntityDeclaration: true)
-        }
-        let delegate = ParserDelegate()
-        delegate.scope = scope
-        let parser = XMLParser(data: data)
-        parser.delegate = delegate
-        parser.shouldProcessNamespaces = true
-        parser.shouldReportNamespacePrefixes = true
-        parser.externalEntityResolvingPolicy = .never
-        let parsed = parser.parse()
-        guard
-            delegate.finishedScope
-                || (parsed && !delegate.failed && parser.parserError == nil && delegate.elements.isEmpty),
-            let root = delegate.nodes.compactMap(\.element).first
-        else {
-            throw ParseError(
-                line: parser.lineNumber,
-                column: parser.columnNumber,
-                isEntityDeclaration: delegate.foundEntity
-            )
-        }
-        self.nodes = delegate.nodes
-        self.root = root
-    }
-
-    private init(root: Element, nodes: [Node]) {
-        self.root = root
-        self.nodes = nodes
-    }
-
-    package func cloned() -> PublicationXML {
-        let root = root.cloned()
-        let nodes = nodes.map { node in
-            node.element == nil ? node : .element(root)
-        }
-        return PublicationXML(root: root, nodes: nodes)
-    }
-
-    package func serialized() -> Data {
-        var result = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-        for node in nodes { node.appendXML(to: &result) }
-        return Data(result.utf8)
-    }
-
-    package final class Element {
-        package let localName: String
-        package let qualifiedName: String
-        package let namespace: String?
-        package private(set) var attributes: [String: String]
-        private let namespaceScope: [String: String]
-        package fileprivate(set) var children: [Node] = []
-
-        init(
-            name: String,
-            qualifiedName: String,
-            namespace: String?,
-            attributes: [String: String],
-            scope: [String: String]
-        ) {
-            self.localName = name
-            self.qualifiedName = qualifiedName
-            self.namespace = namespace
-            self.attributes = attributes
-            self.namespaceScope = scope
-        }
-
-        fileprivate func cloned() -> Element {
-            let copy = Element(
-                name: localName,
-                qualifiedName: qualifiedName,
-                namespace: namespace,
-                attributes: attributes,
-                scope: namespaceScope
-            )
-            copy.children = children.map { node in
-                guard let element = node.element else { return node }
-                return .element(element.cloned())
+    static func parse(_ data: Data, html: Bool = false) throws -> XML2.XMLDocument {
+        _ = try XMLProlog.inspect(data)
+        var failure: ParseError?
+        do {
+            let document = try XML2.XMLDocument(
+                data: data,
+                format: html ? .html : .xml,
+                encoding: html && String(data: data, encoding: .utf8) != nil ? .utf8 : nil,
+                options: [.mergeCDATA]
+            ) { diagnostic in
+                if !html, diagnostic.severity != .warning, failure == nil {
+                    failure = ParseError(line: diagnostic.line, column: diagnostic.column, isEntityDeclaration: false)
+                }
             }
-            return copy
+            if let failure { throw failure }
+            return document
+        } catch let error as XMLError {
+            throw failure ?? ParseError(error)
+        }
+    }
+
+    package init(data: Data, scope: Scope = .document, html: Bool = false) throws {
+        let document: XML2.XMLDocument
+        switch scope {
+        case .document:
+            document = try Self.parse(data, html: html)
+        default:
+            document = try Self.parse(Prefix.read(data, scope: scope))
+        }
+        try self.init(document: document)
+    }
+
+    private init(document: consuming XML2.XMLDocument) throws {
+        guard let root = document.root else {
+            throw ParseError(line: 1, column: 1, isEntityDeclaration: false)
+        }
+        self.root = Element(root, html: document.format == .html)
+        self.document = document
+    }
+
+    package func evaluateXPath(
+        _ query: borrowing PublicationXPath,
+        variables: PublicationXPath.Variables
+    ) throws -> PublicationXPath.Result {
+        try query.evaluate(in: document, variables: variables)
+    }
+
+    package func cloned() throws -> PublicationXML {
+        try PublicationXML(document: document.clone())
+    }
+
+    package func serialized() throws -> Data {
+        if document.format == .html {
+            var writer = try Writer()
+            try Node.element(root).write(to: &writer)
+            return try writer.finish()
+        }
+        return try document.serialized(encoding: .utf8)
+    }
+
+    /// A lightweight handle. XML2 retains the tree even when a caller only keeps a subtree.
+    package struct Element: Equatable {
+        private let native: XML2.XMLElement
+        private let html: Bool
+
+        fileprivate init(_ native: XML2.XMLElement, html: Bool = false) {
+            self.native = native
+            self.html = html
+        }
+
+        package static func == (lhs: Self, rhs: Self) -> Bool { lhs.native.node == rhs.native.node }
+
+        package var localName: String { native.name }
+        package var qualifiedName: String { qualified(native.name, native.prefix) }
+        package var namespace: String? { html ? XMLNamespace.xhtml : native.namespaceURI }
+        package var text: String { native.text }
+
+        package var attributes: [String: String] {
+            var values = PublicationXML.attributes(native.attributes, native.namespaceDeclarations)
+            if html && native.parent == nil { values["xmlns"] = XMLNamespace.xhtml }
+            return values
         }
 
         package var namespaceDeclarations: [String: String] {
-            Dictionary(uniqueKeysWithValues: namespaceScope.map { prefix, uri in
-                (prefix.isEmpty ? "xmlns" : "xmlns:" + prefix, uri)
-            })
+            var result: [String: String] = [:]
+            var current: XML2.XMLElement? = native
+            while let element = current {
+                for ns in element.namespaceDeclarations {
+                    let key = ns.prefix.map { "xmlns:" + $0 } ?? "xmlns"
+                    if result[key] == nil { result[key] = ns.uri }
+                }
+                current = element.parent
+            }
+            if html { result["xmlns"] = XMLNamespace.xhtml }
+            return result
         }
 
-        package var elements: [Element] { children.compactMap(\.element) }
+        package var elements: [Element] { native.childElements.map { Element($0, html: html) } }
+
+        package var children: [Node] {
+            native.childNodeSequence.compactMap { node in
+                if let element = node.element { return .element(Element(element, html: html)) }
+                switch node.kind {
+                case .text, .cdata: return .text(node.text)
+                case .comment: return .comment(node.text)
+                case .processingInstruction: return .processingInstruction(node.name ?? "", node.text)
+                default: return nil
+                }
+            }
+        }
 
         package func matchesID(_ id: String) -> Bool {
-            [attributes[.id], attributes[.xmlID]].contains { value in
+            let attributes = self.attributes
+            return [attributes[.id], attributes[.xmlID]].contains { value in
                 value?.utf8.elementsEqual(id.utf8) == true
             }
         }
@@ -139,22 +155,12 @@ package struct PublicationXML {
             return visit(self) ? path : nil
         }
 
-        package var text: String {
-            children.compactMap { child in
-                switch child {
-                case let .text(value): value
-                case let .element(element): element.text
-                case .markup: nil
-                }
-            }.joined()
-        }
-
         package func matches(_ name: String, in namespace: String) -> Bool {
             localName == name && self.namespace == namespace
         }
 
         package func first(_ name: String, in namespace: String) -> Element? {
-            children.lazy.compactMap(\.element).first { $0.matches(name, in: namespace) }
+            native.childElements.lazy.map { Element($0, html: html) }.first { $0.matches(name, in: namespace) }
         }
 
         package func all(_ name: String, in namespace: String) -> [Element] {
@@ -162,95 +168,175 @@ package struct PublicationXML {
         }
 
         package func attribute(_ name: String, in namespace: String) -> String? {
-            qualifiedAttributeName(name, in: namespace).flatMap { attributes[$0] }
+            native[attribute: name, namespaceURI: namespace]
         }
 
         package func namespaceURI(forPrefix prefix: String) -> String? {
-            namespaceScope[prefix]
+            if prefix == "xml" { return "http://www.w3.org/XML/1998/namespace" }
+            return namespaceDeclarations[prefix.isEmpty ? "xmlns" : "xmlns:" + prefix]
         }
 
         package func qualifiedAttributeName(_ name: String, in namespace: String) -> String? {
-            attributes.keys.first { key in
-                let parts = key.split(separator: ":", maxSplits: 1)
-                return parts.count == 2 && parts[1] == name && namespaceScope[String(parts[0])] == namespace
+            native.attributes.first { $0.name == name && $0.namespaceURI == namespace }.map {
+                qualified($0.name, $0.prefix)
             }
         }
 
-        package func replaceChild(_ child: Element, with replacement: Element) -> Bool {
-            guard let index = children.firstIndex(where: { $0.element === child }) else { return false }
-            children[index] = .element(replacement)
-            return true
+        @discardableResult
+        package func replaceChild(_ child: Element, with replacement: Element) throws -> Element {
+            guard child.native.parent?.node == native.node,
+                let installed = try child.native.node.replace(withCopyOf: replacement.native.node).element
+            else { throw XMLError.invalidTreeOperation }
+            return Element(installed)
         }
 
-        package func insertChild(_ element: Element, before sibling: Element? = nil) {
-            let index = sibling.flatMap { sibling in children.firstIndex { $0.element === sibling } }
-            children.insert(.element(element), at: index ?? children.endIndex)
+        @discardableResult
+        package func insertChild(_ element: Element, before sibling: Element? = nil) throws -> Element {
+            // XML2 appends copies. Restore the trailing nodes in their original mixed-content order.
+            var trailing: [XML2.XMLNode] = []
+            if let sibling {
+                guard sibling.native.parent?.node == native.node else { throw XMLError.invalidTreeOperation }
+                var current: XML2.XMLNode? = sibling.native.node
+                while let node = current {
+                    trailing.append(node)
+                    current = node.nextSibling
+                }
+            }
+            guard let installed = try element.native.node.copy(to: native).element else {
+                throw XMLError.invalidTreeOperation
+            }
+            for node in trailing { try node.move(to: native) }
+            return Element(installed)
         }
 
-        package func removeChild(_ element: Element) {
-            children.removeAll { $0.element === element }
+        package func removeChild(_ element: Element) throws {
+            guard element.native.parent?.node == native.node else { return }
+            try element.native.remove()
         }
 
-        package func setAttribute(_ name: String, to value: String?) {
-            attributes[name] = value
+        package func setAttribute(_ name: String, to value: String?) throws {
+            let parts = name.split(separator: ":", maxSplits: 1)
+            var binding: XML2.XMLNamespace?
+            if parts.count == 2 {
+                let prefix = String(parts[0])
+                guard let uri = namespaceURI(forPrefix: prefix) else { throw XMLError.invalidNamespace(prefix) }
+                binding = .init(prefix: prefix, uri: uri)
+            }
+            let local = parts.last.map(String.init) ?? name
+            if let value {
+                try native.setAttribute(local, value: value, namespace: binding)
+            } else {
+                try native.removeAttribute(local, namespaceURI: binding?.uri)
+            }
         }
 
-        package func serializedMarkup() -> String {
-            var result = ""
-            Node.element(self).appendXML(to: &result)
-            return result
+        package func hasSameMarkup(as other: Element) -> Bool {
+            qualifiedName == other.qualifiedName && attributes == other.attributes
+                && children.elementsEqual(other.children) { left, right in
+                    switch (left, right) {
+                    case let (.element(a), .element(b)): a.hasSameMarkup(as: b)
+                    case let (.text(a), .text(b)), let (.comment(a), .comment(b)): a == b
+                    case let (.processingInstruction(a, b), .processingInstruction(c, d)): a == c && b == d
+                    default: false
+                    }
+                }
         }
 
         package func replaceText(with value: String) -> Bool {
-            guard elements.isEmpty,
-                value.unicodeScalars.allSatisfy({ scalar in
-                    switch scalar.value {
-                    case 0x9, 0xA, 0xD, 0x20...0xD7FF, 0xE000...0xFFFD, 0x10000...0x10FFFF: true
-                    default: false
+            guard native.childElements.isEmpty else { return false }
+            do {
+                let children = native.childNodes
+                // setText validates before detaching the old children. Their handles remain
+                // valid, so restore comments and instructions around the first text position.
+                try native.setText(value)
+                let firstText = children.firstIndex { $0.kind == .text || $0.kind == .cdata } ?? 0
+                let replacement = native.childNodeSequence.first
+                for (index, node) in children.enumerated() {
+                    if index == firstText && index > 0 { try replacement?.move(to: native) }
+                    if node.kind == .comment || node.kind == .processingInstruction {
+                        try node.move(to: native)
                     }
-                })
-            else { return false }
-            var replaced = false
-            children = children.compactMap { child in
-                guard case .text = child else { return child }
-                guard !replaced else { return nil }
-                replaced = true
-                return .text(value)
-            }
-            if !replaced { children.insert(.text(value), at: 0) }
-            return true
+                }
+                return true
+            } catch { return false }
         }
     }
 
     package enum Node {
         case element(Element)
         case text(String)
-        case markup(String)
+        case comment(String)
+        case processingInstruction(String, String)
 
         var element: Element? {
             if case let .element(element) = self { element } else { nil }
         }
 
-        func appendXML(to result: inout String) {
+        func write(to writer: inout Writer) throws {
             switch self {
+            case let .text(value): try writer.text(value)
+            case let .comment(value): try writer.comment(value)
+            case let .processingInstruction(target, data): try writer.instruction(target, data)
             case let .element(element):
-                result += "<\(element.qualifiedName)"
-                for (name, value) in element.attributes.sorted(by: { $0.key < $1.key }) {
-                    result += " \(name)=\"\(PublicationXML.escape(value, attribute: true))\""
+                try writer.element(element.qualifiedName, attributes: element.attributes) { writer in
+                    for child in element.children { try child.write(to: &writer) }
                 }
-                if element.children.isEmpty {
-                    result += "/>"
-                } else {
-                    result += ">"
-                    for child in element.children { child.appendXML(to: &result) }
-                    result += "</\(element.qualifiedName)>"
-                }
-            case let .text(value):
-                result += PublicationXML.escape(value, attribute: false)
-            case let .markup(value):
-                result += value
             }
         }
+    }
+
+    /// Resolve qualified names in the destination scope, including moved subtrees.
+    package struct Writer: ~Copyable {
+        private var output: XMLWriter
+        private var bindings = ["xml": "http://www.w3.org/XML/1998/namespace"]
+
+        package init() throws { output = try XMLWriter() }
+
+        package mutating func element(
+            _ name: String,
+            attributes: [String: String],
+            content: (inout Writer) throws -> Void
+        ) throws {
+            let inherited = bindings
+            defer { bindings = inherited }
+            let sorted = attributes.sorted { $0.key < $1.key }
+            var declarations: [XML2.XMLNamespace] = []
+            for (key, uri) in sorted where key == "xmlns" || key.hasPrefix("xmlns:") {
+                let prefix = key == "xmlns" ? nil : String(key.dropFirst(6))
+                bindings[prefix ?? ""] = uri
+                declarations.append(.init(prefix: prefix, uri: uri))
+            }
+            let tag = try resolve(name, attribute: false)
+            try output.write(.startElement(tag, attributes: [], namespaces: declarations))
+            for (key, value) in sorted where key != "xmlns" && !key.hasPrefix("xmlns:") {
+                let field = try resolve(key, attribute: true)
+                let ns = field.namespaceURI.map { XML2.XMLNamespace(prefix: field.prefix, uri: $0) }
+                try output.writeAttribute(field.localName, value: value, namespace: ns)
+            }
+            try content(&self)
+            try output.endElement()
+        }
+
+        private func resolve(_ key: String, attribute: Bool) throws -> XMLName {
+            guard let colon = key.firstIndex(of: ":") else {
+                return XMLName(key, namespaceURI: attribute ? nil : bindings[""])
+            }
+            let prefix = String(key[..<colon])
+            guard !prefix.isEmpty, let uri = bindings[prefix] else { throw XMLError.invalidNamespace(prefix) }
+            return XMLName(String(key[key.index(after: colon)...]), prefix: prefix, namespaceURI: uri)
+        }
+
+        package mutating func text(_ value: String) throws { try output.writeText(value) }
+        package mutating func comment(_ value: String) throws { try output.write(.comment(value)) }
+        package mutating func instruction(_ target: String, _ data: String) throws {
+            try output.write(.processingInstruction(target: target, data: data))
+        }
+        package mutating func finish() throws -> Data { try output.finish() }
+    }
+
+    /// Finalize complete, generated documents after assembling format-specific fragments.
+    package static func encode(_ markup: String) throws -> Data {
+        try parse(Data(markup.utf8)).serialized(encoding: .utf8)
     }
 
     package static func escape(_ value: String, attribute: Bool = false) -> String {
@@ -294,113 +380,76 @@ package struct PublicationXML {
         return (1...2).contains(components.count) && components.allSatisfy { isNCName(String($0)) }
     }
 
-    private final class ParserDelegate: NSObject, XMLParserDelegate {
-        var nodes: [Node] = []
-        var elements: [Element] = []
-        var failed = false
-        var foundEntity = false
-        var scope: Scope = .document
-        var finishedScope = false
+    /// Stream just the requested prefix, closing the open elements before creating the small DOM.
+    private final class Prefix {
+        private let scope: Scope
+        private var writer: XMLWriter
+        private var depth = 0
+        private var finished = false
 
-        // An intentional abort also makes parse() fail. Only accept it after a clean prefix.
-        private func finish(_ parser: XMLParser) {
-            guard !failed, !foundEntity, parser.parserError == nil else { return }
-            finishedScope = true
-            parser.abortParsing()
+        init(scope: Scope) throws {
+            self.scope = scope
+            writer = try XMLWriter()
         }
 
-        private var declarations: [String: String] = [:]
-        private var namespaceScopes: [[String: String]] = []
-
-        func parser(_ parser: XMLParser, didStartMappingPrefix prefix: String, toURI uri: String) {
-            declarations[prefix] = uri
-        }
-
-        func parser(
-            _ parser: XMLParser,
-            didStartElement elementName: String,
-            namespaceURI: String?,
-            qualifiedName: String?,
-            attributes: [String: String]
-        ) {
-            var attributes = attributes
-            var scope = namespaceScopes.last ?? [:]
-            for (prefix, uri) in declarations {
-                attributes[prefix.isEmpty ? "xmlns" : "xmlns:\(prefix)"] = uri
-                scope[prefix] = uri
+        static func read(_ data: Data, scope: Scope) throws -> Data {
+            let doctype = try XMLProlog.inspect(data)
+            let prefix = try Prefix(scope: scope)
+            do {
+                var parser = try XMLPushParser(onEvent: prefix.receive)
+                if let doctype {
+                    try parser.feed(data.span.extracting(..<doctype.lowerBound))
+                    try parser.feed(data.span.extracting(doctype.upperBound...))
+                } else {
+                    try parser.feed(data)
+                }
+                try parser.finish()
+            } catch XMLError.invalidStreamState where prefix.finished {
+                // Intentional stop at the scope boundary.
+            } catch {
+                throw ParseError(error)
             }
-            declarations.removeAll(keepingCapacity: true)
-            namespaceScopes.append(scope)
-
-            let element = Element(
-                name: elementName,
-                qualifiedName: qualifiedName ?? elementName,
-                namespace: namespaceURI,
-                attributes: attributes,
-                scope: scope
-            )
-            append(.element(element))
-            elements.append(element)
-            if case .root = self.scope { finish(parser) }
+            for _ in 0..<prefix.depth { try prefix.writer.endElement() }
+            return try prefix.writer.finish()
         }
 
-        func parser(
-            _ parser: XMLParser,
-            didEndElement elementName: String,
-            namespaceURI: String?,
-            qualifiedName: String?
-        ) {
-            _ = elements.popLast()
-            _ = namespaceScopes.popLast()
-            if elements.count == 1, case let .throughChild(name, namespace) = scope,
-                elementName == name, namespaceURI == namespace
-            {
-                finish(parser)
+        private func receive(_ event: XMLEvent) throws {
+            try writer.write(event)
+            switch event {
+            case .startElement:
+                depth += 1
+                if case .root = scope { finished = true }
+            case let .endElement(name):
+                depth -= 1
+                if depth == 1, case let .throughChild(local, uri) = scope,
+                    name.localName == local, name.namespaceURI == uri
+                {
+                    finished = true
+                }
+            default: break
             }
+            if finished { throw XMLError.invalidStreamState }
         }
+    }
 
-        func parser(_ parser: XMLParser, foundCharacters string: String) { append(.text(string)) }
+    static func attributes(_ attributes: [XMLAttribute], _ namespaces: [XML2.XMLNamespace]) -> [String: String] {
+        var result: [String: String] = [:]
+        for item in attributes { result[qualified(item.name, item.prefix)] = item.value }
+        for ns in namespaces { result[ns.prefix.map { "xmlns:" + $0 } ?? "xmlns"] = ns.uri }
+        return result
+    }
 
-        func parser(_ parser: XMLParser, foundIgnorableWhitespace whitespaceString: String) {
-            append(.text(whitespaceString))
-        }
+    static func qualified(_ local: String, _ prefix: String?) -> String {
+        prefix.map { $0 + ":" + local } ?? local
+    }
+}
 
-        func parser(_ parser: XMLParser, foundCDATA cdata: Data) {
-            append(.text(String(decoding: cdata, as: UTF8.self)))
-        }
-
-        func parser(_ parser: XMLParser, foundComment comment: String) { append(.markup("<!--\(comment)-->")) }
-
-        func parser(_ parser: XMLParser, foundProcessingInstructionWithTarget target: String, data: String?) {
-            let value = data.map { " \($0)" } ?? ""
-            append(.markup("<?\(target)\(value)?>"))
-        }
-
-        func parser(_ parser: XMLParser, parseErrorOccurred parseError: any Error) { failed = true }
-
-        func parser(_ parser: XMLParser, foundInternalEntityDeclarationWithName name: String, value: String?) {
-            failed = true
-            foundEntity = true
-            parser.abortParsing()
-        }
-
-        func parser(
-            _ parser: XMLParser,
-            foundExternalEntityDeclarationWithName name: String,
-            publicID: String?,
-            systemID: String?
-        ) {
-            failed = true
-            foundEntity = true
-            parser.abortParsing()
-        }
-
-        private func append(_ node: Node) {
-            if let parent = elements.last {
-                parent.children.append(node)
-            } else {
-                nodes.append(node)
-            }
+extension PublicationXML.ParseError {
+    init(_ error: XMLError) {
+        if case let .parse(_, line, column) = error {
+            self.init(line: line, column: column, isEntityDeclaration: false)
+        } else {
+            self.init(line: 0, column: 0, isEntityDeclaration: false)
         }
     }
 }

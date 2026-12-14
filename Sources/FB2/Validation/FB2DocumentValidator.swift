@@ -1,6 +1,16 @@
 import EBOOKCore
 import Foundation
 
+/// Block replacements always preserve the element kind and its position among siblings.
+struct FB2BlockReplacement {
+    let original: PublicationXML.Element
+    let replacement: PublicationXML.Element
+
+    func applying(to element: PublicationXML.Element) -> PublicationXML.Element {
+        element == original ? replacement : element
+    }
+}
+
 enum FB2DocumentValidator {
     static func indexBinaries(
         in root: PublicationXML.Element,
@@ -24,7 +34,11 @@ enum FB2DocumentValidator {
         return (binaries, diagnostics)
     }
 
-    static func validate(_ root: PublicationXML.Element, binaryIDs: Set<[UInt8]>) -> [FB2.Diagnostic] {
+    static func validate(
+        _ root: PublicationXML.Element,
+        binaryIDs: Set<[UInt8]>,
+        change: FB2BlockReplacement? = nil
+    ) -> [FB2.Diagnostic] {
         var diagnostics: [FB2.Diagnostic] = []
         let description = root.first("description")
         let titleInfo = description?.first("title-info")
@@ -58,7 +72,7 @@ enum FB2DocumentValidator {
                 )
             )
         }
-        for (index, image) in images(in: root).enumerated() {
+        for (index, image) in images(in: root, change: change).enumerated() {
             let path = "(/FictionBook//image)[\(index + 1)]"
             guard let link = image.link else { continue }
             if link.hasPrefix("#") {
@@ -68,12 +82,15 @@ enum FB2DocumentValidator {
                 }
             }
         }
-        return diagnostics + FB2BlockValidation.diagnostics(in: root)
+        return diagnostics + FB2BlockValidation.diagnostics(in: root, change: change)
     }
 
-    static func images(in element: PublicationXML.Element) -> [PublicationXML.Element] {
+    static func images(
+        in element: PublicationXML.Element,
+        change: FB2BlockReplacement? = nil
+    ) -> [PublicationXML.Element] {
         if element.isFB2(.image) { return [element] }
-        return element.elements.flatMap { images(in: $0) }
+        return element.elements.flatMap { images(in: change?.applying(to: $0) ?? $0, change: change) }
     }
 
     static func decodeBinary(_ element: PublicationXML.Element) -> Data? {

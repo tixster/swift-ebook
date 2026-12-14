@@ -10,7 +10,7 @@ import ZIPFoundation
 
 /// An EPUB 2 or EPUB 3 package with lazy access to its archive resources.
 /// Copies can be edited independently.
-public struct EPUB: Sendable {
+public struct EPUB: Sendable, PublicationXPathQueryable {
     var automaticStyleIDs: [String] = []
     public let version: Version
     public let packagePath: String
@@ -44,7 +44,7 @@ public struct EPUB: Sendable {
     public var series: [Collection] { collections.filter { $0.kind == .series } }
     public var collections: [Collection] {
         access.withLock { _ in
-            EPUBMetadataMarkup.collections(in: metadataElement, prefixes: package.root.attributes[.prefix])
+            EPUBMetadataMarkup.collections(in: metadataElement, prefixes: storage.package.root.attributes[.prefix])
         }
     }
     public var languages: [String] {
@@ -349,7 +349,7 @@ public struct EPUB: Sendable {
     ///   - modifiedAt: Modification timestamp to record in the EPUB package.
     public mutating func replaceTitle(with title: String, modifiedAt: Date = .now) throws {
         if !isKnownUniquelyReferenced(&storage) {
-            storage = access.withLock { _ in Storage(copying: storage) }
+            storage = try access.withLock { _ in try Storage(copying: storage) }
         }
         try access.withLock { _ in
             guard !archive.contains(EPUBArchive.Path.signatures) else { throw Failure.signedPublication }
@@ -373,9 +373,10 @@ public struct EPUB: Sendable {
     }
 
     /// Queries the native OPF package.
-    public func xpath(_ expression: String, namespaces: [String: String] = [:]) throws -> [PublicationXPath.Match] {
-        let query = try PublicationXPath(expression, namespaces: namespaces)
-        return access.withLock { _ in query.evaluate(package.root) }
+    public func evaluateXPath(
+        _ query: borrowing PublicationXPath, variables: PublicationXPath.Variables = [:]
+    ) throws -> PublicationXPath.Result {
+        try access.withLock { _ in try storage.package.evaluateXPath(query, variables: variables) }
     }
 
     // MARK: - Internal operations
@@ -526,7 +527,7 @@ public struct EPUB: Sendable {
             let encrypted = Set(protections.compactMap { path, protection in protection == .external ? path : nil })
             try archive.copy(
                 to: output,
-                replacing: storage.edited ? [packagePath: package.serialized()] : [:],
+                replacing: storage.edited ? [packagePath: storage.package.serialized()] : [:],
                 storing: encrypted,
                 compression: compression == .stored ? .none : .deflate
             )
@@ -539,24 +540,18 @@ public struct EPUB: Sendable {
     ///   - modifiedAt: Modification timestamp to record in the EPUB package.
     ///   - changes: Closure that updates the selected value.
     public func edit(modifiedAt: Date = .now, _ changes: (Editor) throws -> Void) throws -> EPUB {
-        let snapshot = try access.withLock { _ in
+        let editor = try access.withLock { _ in
             guard !archive.contains(EPUBArchive.Path.signatures) else { throw Failure.signedPublication }
-            return (
-                packageData: package.serialized(),
+            return try Editor(
+                version: version,
+                packagePath: packagePath,
+                package: storage.package.cloned(),
                 archivePaths: Array(archive.filePaths),
-                navigationPath: try navigationDocument.map(resourcePath(for:)),
-                sharedPaths: try sharedResourcePaths()
+                navigationPath: navigationDocument.map(resourcePath(for:)),
+                protectedPaths: Set(protections.keys),
+                sharedPaths: sharedResourcePaths()
             )
         }
-        let editor = try Editor(
-            version: version,
-            packagePath: packagePath,
-            packageData: snapshot.packageData,
-            archivePaths: snapshot.archivePaths,
-            navigationPath: snapshot.navigationPath,
-            protectedPaths: Set(protections.keys),
-            sharedPaths: snapshot.sharedPaths
-        )
         try changes(editor)
         let output = try Archive(accessMode: .create)
         try access.withLock { _ in
@@ -598,7 +593,6 @@ public struct EPUB: Sendable {
     private var storage: Storage
     private var access: AdaptiveLock<Void> { storage.access }
     private var archive: EPUBArchive { storage.archive }
-    private var package: PublicationXML { storage.package }
     private let readingMode: ReadingMode
     package let resourcesByID: [String: Resource]
     private let protections: [String: ResourceProtection]
@@ -614,16 +608,16 @@ public struct EPUB: Sendable {
         var cachedMediaOverlayDiagnostics: [Diagnostic]?
         var cachedNavigationRoots: [String: PublicationXML.Element] = [:]
 
-        init(archive: EPUBArchive, package: PublicationXML) {
+        init(archive: EPUBArchive, package: consuming PublicationXML) {
             self.access = AdaptiveLock(())
             self.archive = archive
             self.package = package
         }
 
-        init(copying source: Storage) {
+        init(copying source: Storage) throws {
             access = source.access
             archive = source.archive
-            package = source.package.cloned()
+            package = try source.package.cloned()
             edited = source.edited
             cachedLinkDiagnostics = source.cachedLinkDiagnostics
             cachedFixedLayoutDiagnostics = source.cachedFixedLayoutDiagnostics
@@ -647,12 +641,12 @@ public struct EPUB: Sendable {
 // MARK: - Private implementation
 
 extension EPUB {
-    private var metadataElement: PublicationXML.Element? { package.root.first("metadata", in: Self.opf) }
+    private var metadataElement: PublicationXML.Element? { storage.package.root.first("metadata", in: Self.opf) }
     private var dublinCore: PublicationXML.Element? { Self.dublinCoreContainer(in: metadataElement, version: version) }
 
     private var unlockedPackageMetadata: PackageMetadata {
         PackageMetadata(
-            prefixes: package.root.attributes[.prefix],
+            prefixes: storage.package.root.attributes[.prefix],
             attributes: metadataElement?.attributes ?? [:],
             entries: metadataElement?.elements.map(EPUBMetadataMarkup.snapshot) ?? []
         )
@@ -665,12 +659,12 @@ extension EPUB {
     }
 
     private var unlockedIdentifier: String? {
-        guard let id = package.root.attributes[.uniqueIdentifier] else { return nil }
+        guard let id = storage.package.root.attributes[.uniqueIdentifier] else { return nil }
         return dublinCore?.all("identifier", in: Self.dc).first { $0.attributes[.id] == id }?.text
     }
 
     private var unlockedGuide: [GuideReference] {
-        let references = package.root.first("guide", in: Self.opf)?.all("reference", in: Self.opf) ?? []
+        let references = storage.package.root.first("guide", in: Self.opf)?.all("reference", in: Self.opf) ?? []
         return references.compactMap { reference in
             guard let type = reference.attributes[.type], let href = reference.attributes[.href] else { return nil }
             return GuideReference(type: type, title: reference.attributes[.title], href: href)

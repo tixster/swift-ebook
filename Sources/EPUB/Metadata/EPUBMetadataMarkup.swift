@@ -37,7 +37,7 @@ enum EPUBMetadataMarkup {
                 content.append(.element(snapshot(child)))
             case let .text(fragment):
                 text += fragment
-            case .markup:
+            case .comment, .processingInstruction:
                 continue
             }
         }

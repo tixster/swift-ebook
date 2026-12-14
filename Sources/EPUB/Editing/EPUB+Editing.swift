@@ -56,7 +56,7 @@ extension EPUB {
         init(
             version: Version,
             packagePath: String,
-            packageData: Data,
+            package: consuming PublicationXML,
             archivePaths: [String],
             navigationPath: String?,
             protectedPaths: Set<String>,
@@ -65,11 +65,11 @@ extension EPUB {
             self.version = version
             self.packagePath = packagePath
             self.archivePaths = archivePaths
-            self.package = try PublicationXML(data: packageData)
+            self.package = package
             self.navigationPath = navigationPath
             self.protectedPaths = protectedPaths
             self.sharedPaths = sharedPaths
-            self.originalIdentifier = Self.identifier(in: package.root, container: dublinCore)
+            self.originalIdentifier = Self.identifier(in: self.package.root, container: dublinCore)
         }
 
         /// Ordered metadata entries. EPUB 2 wrapper elements are presented as their contained entries.
@@ -89,7 +89,7 @@ extension EPUB {
         @discardableResult
         public func addMetadata(_ entry: MetadataEntry) throws -> Self {
             let parent = try metadataParent(for: entry)
-            parent.insertChild(try Self.metadataElement(entry))
+            try parent.insertChild(Self.metadataElement(entry))
             return self
         }
 
@@ -103,11 +103,11 @@ extension EPUB {
             let (parent, original) = try metadataLocation(at: index)
             let replacement = try Self.metadataElement(entry)
             let destination = try metadataParent(for: entry)
-            if destination === parent {
-                _ = parent.replaceChild(original, with: replacement)
+            if destination == parent {
+                try parent.replaceChild(original, with: replacement)
             } else {
-                parent.removeChild(original)
-                destination.insertChild(replacement)
+                try parent.removeChild(original)
+                try destination.insertChild(replacement)
             }
             return self
         }
@@ -132,7 +132,7 @@ extension EPUB {
         @discardableResult
         public func removeMetadata(at index: Int) throws -> Self {
             let (parent, entry) = try metadataLocation(at: index)
-            parent.removeChild(entry)
+            try parent.removeChild(entry)
             return self
         }
 
@@ -189,7 +189,7 @@ extension EPUB {
         @discardableResult
         public func setMetadataPrefixes(_ prefixes: String?) throws -> Self {
             guard version == .epub3 || prefixes == nil else { throw CreationError.invalidMetadata("prefix") }
-            package.root.setAttribute("prefix", to: prefixes)
+            try package.root.setAttribute("prefix", to: prefixes)
             return self
         }
 
@@ -262,8 +262,8 @@ extension EPUB {
                 attributes: ["idref": id, "linear": isLinear ? nil : "no"]
                     .compactMapValues { $0 }
             )
-            manifest.insertChild(item)
-            spine.insertChild(itemref, before: before)
+            try manifest.insertChild(item)
+            try spine.insertChild(itemref, before: before)
             replacements[path] = document.data
             if !removed.contains(path) { newPaths.insert(path) }
             removed.remove(path)
@@ -334,7 +334,7 @@ extension EPUB {
             let matches = spineItems.filter { $0.attributes[.idRef] == id }
             guard !matches.isEmpty else { throw Failure.unknownSpineItem(id) }
             for item in matches {
-                item.setAttribute("linear", to: isLinear ? nil : "no")
+                try item.setAttribute("linear", to: isLinear ? nil : "no")
             }
             return self
         }
@@ -352,8 +352,8 @@ extension EPUB {
             guard items.indices.contains(destination) else { throw Failure.invalidSpineIndex(destination) }
             guard source != destination else { return self }
             let item = items.remove(at: source)
-            spine.removeChild(item)
-            spine.insertChild(item, before: items.indices.contains(destination) ? items[destination] : nil)
+            try spine.removeChild(item)
+            try spine.insertChild(item, before: items.indices.contains(destination) ? items[destination] : nil)
             return self
         }
 
@@ -365,14 +365,14 @@ extension EPUB {
         public func removeContentDocument(id: String) throws -> Self {
             let path = try contentDocumentPath(id)
             if protectedPaths.contains(path) { throw Failure.protectedResource(path) }
-            if let item = xhtmlManifestItem(id) { manifest?.removeChild(item) }
-            for item in spineItems where item.attributes[.idRef] == id { spine?.removeChild(item) }
+            if let item = xhtmlManifestItem(id) { try manifest?.removeChild(item) }
+            for item in spineItems where item.attributes[.idRef] == id { try spine?.removeChild(item) }
             if let guide = package.root.first("guide", in: Self.opf) {
                 for reference in guide.all("reference", in: Self.opf)
                 where reference.attributes[.href].flatMap({ Self.localPath($0, relativeTo: packagePath) }) == path {
-                    guide.removeChild(reference)
+                    try guide.removeChild(reference)
                 }
-                if guide.all("reference", in: Self.opf).isEmpty { package.root.removeChild(guide) }
+                if guide.all("reference", in: Self.opf).isEmpty { try package.root.removeChild(guide) }
             }
             replacements.removeValue(forKey: path)
             if newPaths.remove(path) == nil && !sharedPaths.contains(path) { removed.insert(path) }
@@ -393,7 +393,7 @@ extension EPUB {
                 }
             }
             guard let metadata else { throw Failure.missingElement("metadata") }
-            let identifier = Self.identifier(in: package.root, container: dublinCore)
+            let identifier = Self.identifier(in: self.package.root, container: dublinCore)
             for (field, value) in [
                 ("title", primaryValue(.title)), ("language", primaryValue(.language)),
                 ("identifier", identifier),
@@ -416,7 +416,7 @@ extension EPUB {
                         throw CreationError.invalidMetadata(property)
                     }
                 } else {
-                    metadata.insertChild(try Self.metadataElement(.property(property, stamp)))
+                    try metadata.insertChild(Self.metadataElement(.property(property, stamp)))
                 }
             }
 
@@ -425,14 +425,19 @@ extension EPUB {
                 throw CreationError.invalidReadingOrder("spine")
             }
             var output = replacements
-            output[packagePath] = package.serialized()
+            output[packagePath] = try package.serialized()
             func checkEditable(_ path: String) throws {
                 if protectedPaths.contains(path) { throw Failure.protectedResource(path) }
                 if sharedPaths.contains(path) { throw Failure.sharedResource(path) }
             }
             func updateNavigation(at path: String, version: Version) throws {
                 try checkEditable(path)
-                let navigation = try output[path].map { try PublicationXML(data: $0) } ?? archive.xml(path)
+                let navigation: PublicationXML
+                if let data = output[path] {
+                    navigation = try PublicationXML(data: data)
+                } else {
+                    navigation = try archive.xml(path)
+                }
                 try EPUBNavigationEditor.apply(
                     navigationEdits,
                     to: navigation.root,
@@ -440,7 +445,7 @@ extension EPUB {
                     version: version,
                     identifier: identifierChanged ? identifier : nil
                 )
-                output[path] = navigation.serialized()
+                output[path] = try navigation.serialized()
             }
             if !navigationEdits.isEmpty || (version == .epub2 && identifierChanged) {
                 guard let path = navigationPath else { throw Failure.missingElement("navigation") }
@@ -601,9 +606,6 @@ extension EPUB {
                 data: Data("<metadata xmlns=\"\(opf)\">\(markup)</metadata>".utf8)
             ).root
             guard let element = root.elements.first else { throw CreationError.invalidMetadata(entry.name) }
-            if !element.qualifiedName.contains(":") {
-                element.setAttribute("xmlns", to: element.namespace ?? "")
-            }
             return element
         }
     }
@@ -655,7 +657,7 @@ extension EPUB.Editor {
             "item",
             attributes: ["id": id, "href": EPUBArchive.href(for: path), "media-type": type.rawValue]
         )
-        manifest.insertChild(element)
+        try manifest.insertChild(element)
         replacements[absolute] = data
         newPaths.insert(absolute)
     }
@@ -696,7 +698,7 @@ extension EPUB.Editor {
             )
             guard case let .file(path, bytes) = asset.source else { throw Failure.missingElement("notes") }
             try addFile(id: id, path: path, type: .xhtml, data: bytes)
-            spine?.insertChild(try Self.element("itemref", attributes: ["idref": id, "linear": "no"]))
+            try spine?.insertChild(Self.element("itemref", attributes: ["idref": id, "linear": "no"]))
         }
     }
 
@@ -715,7 +717,7 @@ extension EPUB.Editor {
         attrs[.alt] = alt.isEmpty ? attributes[.alt] ?? "" : alt
         let image = try RichTextXML.element(.img, attributes: attrs, content: nil)
         let markup = try RichTextXML.element(.p, attributes: ["xmlns": XMLNamespace.xhtml], content: image)
-        body.insertChild(try PublicationXML(data: Data(markup.utf8)).root)
+        try body.insertChild(PublicationXML(data: Data(markup.utf8)).root)
         try replaceResourceData(id: id, with: xml.serialized())
     }
 
@@ -738,7 +740,7 @@ extension EPUB.Editor {
             ],
             content: nil
         )
-        head.insertChild(try PublicationXML(data: Data(markup.utf8)).root)
+        try head.insertChild(PublicationXML(data: Data(markup.utf8)).root)
         try replaceResourceData(id: id, with: xml.serialized())
     }
 
@@ -747,16 +749,16 @@ extension EPUB.Editor {
         let parent = metadata.first("x-metadata", in: Self.opf) ?? metadata
         let entries = parent.all(.meta, in: Self.opf).filter { $0.attributes[.name] == "cover" }
         if entries.isEmpty {
-            parent.insertChild(try Self.element("meta", attributes: ["name": "cover", "content": file.id]))
+            try parent.insertChild(Self.element("meta", attributes: ["name": "cover", "content": file.id]))
         }
-        for entry in entries { entry.setAttribute("content", to: file.id) }
+        for entry in entries { try entry.setAttribute("content", to: file.id) }
         if version == .epub3 {
             for item in manifest.all("item", in: Self.opf) {
                 var values = (item.attributes["properties"] ?? "").split(whereSeparator: \.isWhitespace).filter {
                     $0 != "cover-image"
                 }
                 if item.matchesID(file.id) { values.append("cover-image") }
-                item.setAttribute("properties", to: values.isEmpty ? nil : values.joined(separator: " "))
+                try item.setAttribute("properties", to: values.isEmpty ? nil : values.joined(separator: " "))
             }
         }
         var attrs = attributes
@@ -778,7 +780,7 @@ extension EPUB.Editor {
                 attrs["src"] = EPUBArchive.href(for: imagePath, relativeTo: path)
                 for (key, value) in attrs {
                     guard PublicationXML.isQualifiedName(key) else { throw RichTextError.invalidAttributeName(key) }
-                    image.setAttribute(key, to: value)
+                    try image.setAttribute(key, to: value)
                 }
                 try replaceResourceData(id: page.id, with: xml.serialized())
                 return
@@ -797,14 +799,14 @@ extension EPUB.Editor {
             version: version
         )
         try addFile(id: id, path: path, type: .xhtml, data: page.data)
-        spine.insertChild(try Self.element("itemref", attributes: ["idref": id]), before: spineItems.first)
+        try spine.insertChild(Self.element("itemref", attributes: ["idref": id]), before: spineItems.first)
         if version == .epub2 {
-            let guide = try package.root.first("guide", in: Self.opf) ?? Self.element("guide", attributes: [:])
-            if package.root.first("guide", in: Self.opf) == nil { package.root.insertChild(guide) }
+            let guide = try package.root.first("guide", in: Self.opf)
+                ?? package.root.insertChild(Self.element("guide", attributes: [:]))
             if let entry = guide.all("reference", in: Self.opf).first(where: { $0.attributes["type"] == "cover" }) {
-                entry.setAttribute("href", to: path)
+                try entry.setAttribute("href", to: path)
             } else {
-                guide.insertChild(try Self.element("reference", attributes: ["type": "cover", "href": path]))
+                try guide.insertChild(Self.element("reference", attributes: ["type": "cover", "href": path]))
             }
         }
     }

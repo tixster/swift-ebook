@@ -84,9 +84,9 @@ struct EPUBArchive {
         guard remaining == 0, checksum == entry.checksum else { throw EPUB.Failure.archiveChecksumMismatch(path) }
     }
 
-    func xml(_ path: String) throws -> PublicationXML {
+    func xml(_ path: String, html: Bool = false) throws -> PublicationXML {
         do {
-            return try PublicationXML(data: read(path))
+            return try PublicationXML(data: read(path), html: html)
         } catch let error as PublicationXML.ParseError {
             throw EPUB.Failure.invalidXML(path: path, line: error.line, column: error.column)
         }

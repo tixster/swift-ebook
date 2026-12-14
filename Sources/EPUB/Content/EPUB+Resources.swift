@@ -39,9 +39,12 @@ extension EPUB: PublicationResourceProviding {
                     AssetLink(href: PublicationURL.href(for: path), base: "_", attribute: "spine", illustration: true)
                 ])
             }
-            guard [MediaType.xhtml, MediaType.svg, MediaType.dtbook].contains(resource.mediaType) else { continue }
+            let html = resource.publicationMediaType == .html
+            guard html || [MediaType.xhtml, MediaType.svg, MediaType.dtbook].contains(resource.mediaType) else {
+                continue
+            }
             do {
-                let xml = try PublicationXML(data: resourceData(id: id))
+                let xml = try PublicationXML(data: resourceData(id: id), html: html)
                 try selection.collect(xml.root.assetLinks(in: path))
             } catch let error as PublicationXML.ParseError {
                 throw Failure.invalidXML(path: path, line: error.line, column: error.column)
@@ -51,14 +54,14 @@ extension EPUB: PublicationResourceProviding {
     }
 }
 
-extension EPUB {
-    /// Queries an XML resource such as a chapter or SVG by manifest ID.
-    public func xpath(
-        _ expression: String,
-        in resourceID: String,
-        namespaces: [String: String] = [:]
-    ) throws -> [PublicationXPath.Match] {
-        let query = try PublicationXPath(expression, namespaces: namespaces)
-        return try query.evaluate(PublicationXML(data: resourceData(id: resourceID)).root)
+extension EPUB: PublicationXPathResources {
+    public func evaluateXPath(
+        _ query: borrowing PublicationXPath, in resourceID: String, variables: PublicationXPath.Variables = [:]
+    ) throws -> PublicationXPath.Result {
+        try query.evaluate(
+            data: resourceData(id: resourceID),
+            html: resourcesByID[resourceID]?.publicationMediaType == .html,
+            variables: variables
+        )
     }
 }

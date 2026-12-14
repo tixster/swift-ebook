@@ -1,18 +1,58 @@
-import Foundation
+package import Foundation
+import XML2
 
-/// A portable read-only subset of XPath location paths. Unprefixed element names match local names.
-public struct PublicationXPath: Sendable {
+/// A compiled XPath 1.0 query. Use prefixes for namespaced elements.
+public struct PublicationXPath: ~Copyable {
     public enum Failure: Error, Equatable {
         case unsupportedExpression(String)
-        case unknownPrefix(String)
+        case expectedNodeSet
+        case expectedString
+        case expectedNumber
+        case expectedBool
+        case invalidVariable(String)
+        case expectedSingleElement(String)
     }
 
     public struct Match: Equatable, Sendable {
-        public enum Kind: Sendable { case element, attribute, text }
+        public enum Kind: Sendable {
+            case element, attribute, text, comment, processingInstruction, namespace, document
+        }
         public let kind: Kind
         public let name: String
         public let value: String
         public let attributes: [String: String]
+    }
+
+    /// Bind values by name without the leading dollar sign.
+    public typealias Variables = [String: Variable]
+
+    public enum Variable: Equatable, Sendable, ExpressibleByStringLiteral, ExpressibleByIntegerLiteral,
+        ExpressibleByFloatLiteral, ExpressibleByBooleanLiteral
+    {
+        case string(String)
+        case number(Double)
+        case boolean(Bool)
+
+        public init(stringLiteral value: String) { self = .string(value) }
+        public init(integerLiteral value: Int) { self = .number(Double(value)) }
+        public init(floatLiteral value: Double) { self = .number(value) }
+        public init(booleanLiteral value: Bool) { self = .boolean(value) }
+
+        fileprivate var scalar: XPathScalar {
+            switch self {
+            case .string(let value): .string(value)
+            case .number(let value): .number(value)
+            case .boolean(let value): .boolean(value)
+            }
+        }
+    }
+
+    /// An owned result that can outlive the source document.
+    public enum Result: Equatable, Sendable {
+        case nodes([Match])
+        case string(String)
+        case number(Double)
+        case boolean(Bool)
     }
 
     public static let namespaces = [
@@ -21,217 +61,145 @@ public struct PublicationXPath: Sendable {
         "dc": XMLNamespace.dublinCore, "xml": "http://www.w3.org/XML/1998/namespace",
     ]
 
-    private struct Name: Sendable {
-        let local: String
-        let namespace: String?
-        init(_ value: String, _ prefixes: [String: String]) throws {
-            let parts = value.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
-            guard parts.count <= 2, let last = parts.last, last == "*" || PublicationXML.isNCName(last) else {
-                throw Failure.unsupportedExpression(value)
-            }
-            local = last
-            if parts.count == 2 {
-                guard let uri = prefixes[parts[0]] else { throw Failure.unknownPrefix(parts[0]) }
-                namespace = uri
-            } else {
-                namespace = nil
-            }
-        }
-
-        func matches(_ element: PublicationXML.Element) -> Bool {
-            (local == "*" || element.localName == local) && (namespace == nil || element.namespace == namespace)
-        }
-
-        func attributes(_ element: PublicationXML.Element) -> [String] {
-            element.attributes.keys.filter { key in
-                guard key != "xmlns", !key.hasPrefix("xmlns:") else { return false }
-                let parts = key.split(separator: ":")
-                guard local == "*" || parts.last.map(String.init) == local else { return false }
-                guard let namespace else { return local == "*" || parts.count == 1 }
-                guard parts.count == 2 else { return false }
-                let prefix = String(parts[0])
-                return (prefix == "xml" ? PublicationXPath.namespaces["xml"] : element.namespaceURI(forPrefix: prefix))
-                    == namespace
-            }.sorted()
-        }
-    }
-
-    private enum Predicate: Sendable {
-        case position(Int)
-        case last
-        case attribute(Name, String?)
-        case contains(Name, String)
-        case localName(String)
-    }
-    private struct Step: Sendable {
-        let descendant: Bool
-        let name: Name
-        let predicates: [Predicate]
-    }
-    private enum Output: Sendable {
-        case element
-        case attribute(Name, Bool)
-        case text(Bool)
-    }
-    private let steps: [Step]
-    private let output: Output
+    private let compiled: XPathExpression
+    private let selector: XPathExpression?
+    private let prefixes: [String: String]
 
     /// Compile once and reuse across documents. Prefixes override the built-in namespace table.
-    public init(_ expression: String, namespaces: [String: String] = [:]) throws {
-        let prefixes = Self.namespaces.merging(namespaces) { _, value in value }
-        let error = Failure.unsupportedExpression(expression)
-        var input = expression.trimmingCharacters(in: .whitespacesAndNewlines)[...]
-        if input.hasPrefix("./") { input = input.dropFirst() }
-        var steps: [Step] = []
-        var output = Output.element
-        while !input.isEmpty {
-            let descendant = input.hasPrefix("//")
-            if input.first == "/" { input = input.dropFirst(descendant ? 2 : 1) }
-            let token = input.prefix { $0 != "/" && $0 != "[" }
-            input = input.dropFirst(token.count)
-            if token.hasPrefix("@") || token == "text()" {
-                guard input.isEmpty else { throw error }
-                output =
-                    token == "text()"
-                    ? .text(descendant) : .attribute(try Name(String(token.dropFirst()), prefixes), descendant)
-                break
-            }
-            let name = try Name(String(token), prefixes)
-            var predicates: [Predicate] = []
-            while input.first == "[" {
-                input = input.dropFirst()
-                var quote: Character?
-                guard
-                    let end = input.firstIndex(where: { c in
-                        if let q = quote {
-                            if c == q { quote = nil }
-                        } else if c == "'" || c == "\"" {
-                            quote = c
-                        } else if c == "]" {
-                            return true
-                        }
-                        return false
-                    })
-                else { throw error }
-                let body = input[..<end].trimmingCharacters(in: .whitespacesAndNewlines)
-                input = input[input.index(after: end)...]
-                func literal(_ raw: Substring) throws -> String {
-                    let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard s.count >= 2, let first = s.first, first == "'" || first == "\"", s.last == first,
-                        !s.dropFirst().dropLast().contains(first)
-                    else { throw error }
-                    return String(s.dropFirst().dropLast())
-                }
-                if let n = Int(body), n > 0 {
-                    predicates.append(.position(n))
-                } else if body == "last()" {
-                    predicates.append(.last)
-                } else if body.hasPrefix("contains("), body.last == ")" {
-                    let args = body.dropFirst(9).dropLast().split(separator: ",", maxSplits: 1)
-                    guard args.count == 2 else { throw error }
-                    let key = args[0].trimmingCharacters(in: .whitespaces)
-                    guard key.first == "@" else { throw error }
-                    predicates.append(.contains(try Name(String(key.dropFirst()), prefixes), try literal(args[1])))
-                } else {
-                    let pair = body.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-                    let key = pair[0].trimmingCharacters(in: .whitespaces)
-                    let value = pair.count == 2 ? try literal(pair[1]) : nil
-                    if key == "local-name()", let value {
-                        predicates.append(.localName(value))
-                    } else if key.hasPrefix("@") {
-                        predicates.append(.attribute(try Name(String(key.dropFirst()), prefixes), value))
-                    } else {
-                        throw error
-                    }
-                }
-            }
-            guard input.isEmpty || input.first == "/" else { throw error }
-            steps.append(Step(descendant: descendant, name: name, predicates: predicates))
-        }
-        if steps.isEmpty, case .element = output { throw error }
-        self.steps = steps
-        self.output = output
+    /// A relative selector must identify exactly one element in the source document.
+    public init(_ expression: String, relativeTo selector: String? = nil, namespaces: [String: String] = [:]) throws {
+        let compiled = try Self.compile(expression)
+        let origin = try Self.compileSelector(selector)
+        prefixes = Self.namespaces.merging(namespaces) { _, value in value }
+        self.compiled = compiled
+        self.selector = origin
     }
 
-    package func evaluate(_ root: PublicationXML.Element) -> [Match] {
-        typealias Element = PublicationXML.Element
-        var context = [Element]()
-        for (index, step) in steps.enumerated() {
-            var next = [Element]()
-            let selected = Set(context.map(ObjectIdentifier.init))
-            func visit(_ parent: Element?, inherited: Bool) {
-                let active = inherited || (parent.map { selected.contains(ObjectIdentifier($0)) } ?? (index == 0))
-                let children = parent?.elements ?? [root]
-                var group = active ? children.filter(step.name.matches) : []
-                for predicate in step.predicates where !group.isEmpty {
-                    switch predicate {
-                    case let .position(n): group = n <= group.count ? [group[n - 1]] : []
-                    case .last: group = Array(group.suffix(1))
-                    case let .localName(name): group = group.filter { $0.localName == name }
-                    case let .attribute(name, value):
-                        group = group.filter { el in
-                            name.attributes(el).contains { value == nil || el.attributes[$0] == value }
-                        }
-                    case let .contains(name, value):
-                        group = group.filter { el in
-                            name.attributes(el).contains { el.attributes[$0]?.contains(value) == true }
-                        }
-                    }
-                }
-                var matched = group[...]
-                for child in children {
-                    if matched.first === child {
-                        next.append(child)
-                        matched = matched.dropFirst()
-                    }
-                    if step.descendant || index > 0 { visit(child, inherited: step.descendant && active) }
-                }
-            }
-            visit(nil, inherited: false)
-            context = next
-            if context.isEmpty { return [] }
+    private static func compileSelector(_ selector: String?) throws -> XPathExpression? {
+        guard let selector else { return nil }
+        return try compile(selector)
+    }
+
+    private static func compile(_ expression: String) throws -> XPathExpression {
+        do {
+            return try XPathExpression(expression)
+        } catch {
+            throw Failure.unsupportedExpression(expression)
         }
-        if case .element = output {
-            return context.map {
-                Match(kind: .element, name: $0.qualifiedName, value: $0.text, attributes: $0.attributes)
+    }
+
+    package func evaluate(
+        data: Data,
+        html: Bool = false,
+        fromRoot: Bool = false,
+        variables: Variables = [:]
+    ) throws -> Result {
+        let document = try PublicationXML.parse(data, html: html)
+        return try evaluate(in: document, fromRoot: fromRoot, variables: variables)
+    }
+
+    private func evaluate(
+        _ expression: borrowing XPathExpression,
+        in document: borrowing XML2.XMLDocument,
+        origin: XML2.XMLElement?,
+        variables: Variables
+    ) throws -> XPathResult {
+        do {
+            var context: XPathContext
+            if let origin {
+                context = try origin.xpathContext(namespaces: prefixes)
+            } else {
+                context = try document.xpathContext(namespaces: prefixes)
             }
-        }
-        let selected = Set(context.map(ObjectIdentifier.init))
-        var result: [Match] = []
-        func emit(_ element: Element, inherited: Bool) {
-            let direct = selected.contains(ObjectIdentifier(element)) || (steps.isEmpty && element === root)
-            let descend: Bool
-            switch output {
-            case .element: return
-            case let .attribute(name, deep):
-                descend = deep && (direct || inherited)
-                if direct || inherited {
-                    for key in name.attributes(element) {
-                        result.append(
-                            .init(kind: .attribute, name: key, value: element.attributes[key] ?? "", attributes: [:])
-                        )
-                    }
-                }
-            case let .text(deep): descend = deep && (direct || inherited)
-            }
-            var buffer = ""
-            func flush() {
-                if !buffer.isEmpty {
-                    result.append(.init(kind: .text, name: "#text", value: buffer, attributes: [:]))
-                    buffer = ""
-                }
-            }
-            for child in element.children {
-                if case .text = output, direct || inherited, case let .text(text) = child {
-                    buffer += text
+            for (name, value) in variables {
+                let local: String
+                let uri: String?
+                if let colon = name.firstIndex(of: ":") {
+                    let prefix = String(name[..<colon])
+                    guard let binding = prefixes[prefix] else { throw Failure.invalidVariable(name) }
+                    local = String(name[name.index(after: colon)...])
+                    uri = binding
                 } else {
-                    flush()
-                    if case let .element(nested) = child { emit(nested, inherited: descend) }
+                    local = name
+                    uri = nil
+                }
+                do {
+                    try context.setVariable(local, to: value.scalar, namespaceURI: uri)
+                } catch {
+                    throw Failure.invalidVariable(name)
                 }
             }
-            flush()
+            return try context.evaluate(expression)
+        } catch let failure as Failure {
+            throw failure
+        } catch {
+            throw Failure.unsupportedExpression(expression.source)
         }
-        emit(root, inherited: false)
-        return result
+    }
+
+    func evaluate(
+        in document: borrowing XML2.XMLDocument,
+        fromRoot: Bool = false,
+        variables: Variables
+    ) throws -> Result {
+        var origin = fromRoot ? document.root : nil
+        switch selector {
+        case .none: break
+        case let .some(selector):
+            let selected = try evaluate(selector, in: document, origin: origin, variables: variables)
+            guard case .nodes(let nodes) = selected, nodes.count == 1, let element = nodes.first?.element else {
+                throw Failure.expectedSingleElement(selector.source)
+            }
+            origin = element
+        }
+        switch try evaluate(compiled, in: document, origin: origin, variables: variables) {
+        case .string(let value): return .string(value)
+        case .number(let value): return .number(value)
+        case .boolean(let value): return .boolean(value)
+        case .nodes(let nodes):
+            return .nodes(
+                nodes.compactMap { item in
+                    switch item {
+                    case .document:
+                        return Match(
+                            kind: .document,
+                            name: "#document",
+                            value: document.root?.text ?? "",
+                            attributes: [:]
+                        )
+                    case let .namespace(ns):
+                        return Match(kind: .namespace, name: ns.prefix ?? "", value: ns.uri, attributes: [:])
+                    case let .attribute(attribute):
+                        return Match(
+                            kind: .attribute,
+                            name: PublicationXML.qualified(attribute.name, attribute.prefix),
+                            value: attribute.value,
+                            attributes: [:]
+                        )
+                    case let .node(node):
+                        if let element = node.element {
+                            return Match(
+                                kind: .element,
+                                name: PublicationXML.qualified(element.name, element.prefix),
+                                value: element.text,
+                                attributes: PublicationXML.attributes(element.attributes, element.namespaceDeclarations)
+                            )
+                        }
+                        switch node.kind {
+                        case .text, .cdata: return Match(kind: .text, name: "#text", value: node.text, attributes: [:])
+                        case .comment: return Match(kind: .comment, name: "#comment", value: node.text, attributes: [:])
+                        case .processingInstruction:
+                            return Match(
+                                kind: .processingInstruction,
+                                name: node.name ?? "",
+                                value: node.text,
+                                attributes: [:]
+                            )
+                        default: return nil
+                        }
+                    }
+                }
+            )
+        }
     }
 }

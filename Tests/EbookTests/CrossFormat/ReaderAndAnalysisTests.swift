@@ -159,10 +159,10 @@ func nativeChapterResourcesAndXPath() throws {
     #expect(try fb2.resources(matching: .images, in: "first").map(\.id) == ["map"])
     #expect(try epub.xpath("//dc:title/text()").first?.value == "Atlas")
     #expect(try epub.xpath("//xhtml:img/@src", in: "first").first?.value == "../a/map.png")
-    #expect(try book.xpath("//img[@alt='Map']/@src", in: "first").first?.value == "../a/map.png")
+    #expect(try book.xpath("//xhtml:img[@alt='Map']/@src", in: "first").first?.value == "../a/map.png")
     #expect(try fb2.xpath("/fb:FictionBook/fb:body/fb:section[1]//fb:image/@xlink:href").map(\.value) == ["#map"])
-    #expect(try fb2.xpath("//section[last()]/@id").first?.value == "second")
-    #expect(try fb2.xpath("//*[@id='first']//p/text()").map(\.value).contains("Hello"))
+    #expect(try fb2.xpath("//fb:section[last()]/@id").first?.value == "second")
+    #expect(try fb2.xpath("//*[@id='first']//fb:p/text()").map(\.value).contains("Hello"))
     #expect(
         try fb2.xpath("//b:book-title", namespaces: ["b": "http://www.gribuser.ru/xml/fictionbook/2.0"]).first?.value
             == "Atlas"
@@ -178,8 +178,13 @@ func xpathPreservesMixedTextAndRejectsUnsupportedSyntax() throws {
     #expect(try root.xpath("//*[local-name()='b']").first?.value == "B")
     #expect(try root.xpath("//p[@id]").map(\.value) == ["ABC", "D"])
     #expect(try root.xpath("//absent").isEmpty)
-    #expect(throws: PublicationXPath.Failure.unknownPrefix("z")) { try root.xpath("//z:xyz") }
-    for expression in ["", "/", "//", "//p[]", "//p[", "//p/@id/b", "count(//p)", "//p | //b"] {
+    #expect(throws: PublicationXPath.Failure.unsupportedExpression("//z:xyz")) { try root.xpath("//z:xyz") }
+    #expect(try root.xpath("//p | //b").map(\.value) == ["ABC", "B", "D"])
+    #expect(try root.xpath("//b/ancestor::p[@id='a' and string-length(.)=3]/@id").first?.value == "a")
+    #expect(try root.xpath("//p/@id/b").isEmpty)
+    #expect(try root.xpath("/").first?.kind == .document)
+    #expect(throws: PublicationXPath.Failure.expectedNodeSet) { try root.xpath("count(//p)") }
+    for expression in ["", "//", "//p[]", "//p["] {
         #expect(throws: PublicationXPath.Failure.self) { try root.xpath(expression) }
     }
 }
@@ -193,4 +198,157 @@ func extractsNativeChapterCandidatesThroughReader() throws {
         #expect(items.map(\.id) == ["map"])
         #expect(try items.first?.data() == Data([1, 2, 3]))
     }
+}
+
+@Test
+func htmlResourcesUseHTMLParsingAndXHTMLRemainsStrict() throws {
+    let data = Data("<!doctype html><title>Книга</title><p>До<br>после&nbsp;<img src='a.jpg'>".utf8)
+    let query = try PublicationXPath("//p/img/@src")
+    guard case .nodes(let matches) = try query.evaluate(data: data, html: true) else {
+        Issue.record("Expected an HTML attribute")
+        return
+    }
+    #expect(matches.first?.value == "a.jpg")
+    #expect(throws: PublicationXML.ParseError.self) { try query.evaluate(data: data) }
+    let xml = try PublicationXML(data: data, html: true)
+    let document = try EPUB.XHTMLDocument(data: xml.serialized())
+    #expect(document.title == "Книга")
+    #expect(document.body.localName == "body")
+}
+
+@Test
+func nativeXPathUsesNamespacesAndPreservesNonElementNodes() throws {
+    let xml = #"<r xmlns="urn:book"><?edit keep?><!--note--><p>Text</p><p xmlns="">Plain</p></r>"#
+    let root = try EBOOK.Element.parse(Data(xml.utf8))
+    #expect(try root.xpath("//p").map(\.value) == ["Plain"])
+    #expect(try root.xpath("//b:p", namespaces: ["b": "urn:book"]).map(\.value) == ["Text"])
+    #expect(try root.xpath("//processing-instruction() | //comment()").map(\.value) == ["keep", "note"])
+}
+
+@Test
+func scopedXMLStopsAfterMetadataEvenWithADoctype() throws {
+    let source = """
+        <!DOCTYPE FictionBook SYSTEM "https://example.invalid/book.dtd">
+        <FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0">
+        <description>Book</description><body><broken>
+        """
+    let data = Data(source.utf8)
+    let xml = try PublicationXML(
+        data: data,
+        scope: .throughChild(name: "description", namespace: XMLNamespace.fictionBook)
+    )
+    #expect(xml.root.text.trimmingCharacters(in: .whitespacesAndNewlines) == "Book")
+    #expect(throws: PublicationXML.ParseError.self) { _ = try PublicationXML(data: data) }
+    #expect(PublicationMediaType.detect(from: Data("<!DOCTYPE html><html><body>".utf8)) == .html)
+}
+
+@Test
+func compiledQueriesBorrowLiveDocumentsAcrossCopyOnWrite() throws {
+    let source = try atlas()
+    let epub = try source.epub()
+    let fb2 = try source.fb2()
+    var editedEPUB = epub
+    var editedFB2 = fb2
+    let titles = try PublicationXPath("//dc:title | //fb:title-info/fb:book-title")
+    let images = try PublicationXPath("//xhtml:img/@src")
+    let snapshot = try editedFB2.xpath(titles)
+
+    try editedEPUB.replaceTitle(with: "EPUB update")
+    try editedFB2.replaceTitle(with: "FB2 update")
+    #expect(try editedEPUB.xpath(titles).first?.value == "EPUB update")
+    #expect(try editedFB2.xpath(titles).first?.value == "FB2 update")
+    #expect(try epub.xpath(titles).first?.value == "Atlas")
+    #expect(try fb2.xpath(titles) == snapshot)
+    #expect(snapshot.first?.value == "Atlas")
+    let resources = try editedEPUB.xpath(images, in: "first")
+    #expect(try source.xpath(images, in: "first") == resources)
+}
+
+@Test
+func retainedEditorCannotChangePublishedFB2() throws {
+    let book = try atlas().fb2()
+    var retained: FB2.Editor?
+    let result = try book.edit { editor in
+        retained = editor
+        try editor.setTitle("Edited")
+    }
+    try retained?.setTitle("Later")
+    #expect(result.title == "Edited")
+    #expect(book.title == "Atlas")
+}
+
+@Test
+func nativeClonePreservesInstructionsAndMixedContent() throws {
+    let data = Data("<?before book?><r><t><!--start-->Old<?keep info?>text</t></r><!--end-->".utf8)
+    let original = try PublicationXML(data: data)
+    let copy = try original.cloned()
+    let title = try #require(copy.root.elements.first)
+    #expect(title.replaceText(with: "A & B"))
+    let query = try PublicationXPath("//processing-instruction() | //comment() | //text()")
+    guard case .nodes(let changed) = try copy.evaluateXPath(query, variables: [:]),
+        case .nodes(let unchanged) = try original.evaluateXPath(query, variables: [:])
+    else {
+        Issue.record("Expected XML nodes")
+        return
+    }
+    #expect(changed.map(\.value) == ["book", "start", "A & B", "info", "end"])
+    #expect(unchanged.map(\.value) == ["book", "start", "Old", "info", "text", "end"])
+}
+
+@Test
+func xpathScalarsAndVariablesAcrossPublicationFormats() throws {
+    let source = try atlas()
+    let epub = try source.epub()
+    let fb2 = try source.fb2()
+    #expect(try fb2.xpathNumber("count(//fb:body/fb:section)") == 2)
+    #expect(try fb2.xpathString("normalize-space(//fb:book-title)") == "Atlas")
+    #expect(try fb2.xpathBool("boolean(//fb:body[@name='missing'])") == false)
+    #expect(try epub.xpathString("string(//dc:title)") == "Atlas")
+    #expect(try epub.xpathBool("count(//opf:item) >= $min and $enabled", variables: ["min": 2, "enabled": true]))
+    let query = try PublicationXPath("count(//xhtml:img[@alt=$label])")
+    #expect(try epub.xpathNumber(query, in: "first", variables: ["label": "Map"]) == 1)
+    #expect(try source.xpathNumber(query, in: "first", variables: ["label": "Other"]) == 0)
+    #expect(try source.xpathString("string(//xhtml:img/@alt)", in: "first") == "Map")
+    #expect(try epub.xpathBool("boolean(//xhtml:img)", in: "first"))
+    #expect(try fb2.xpath("//fb:section[@id=$id]/@id", variables: ["id": "first"]).first?.value == "first")
+    #expect(throws: PublicationXPath.Failure.expectedString) { try fb2.xpathString("count(//fb:p)") }
+    #expect(throws: PublicationXPath.Failure.expectedNumber) { try epub.xpathNumber("false()") }
+    #expect(throws: PublicationXPath.Failure.expectedBool) { try source.xpathBool("//xhtml:img", in: "first") }
+}
+
+@Test
+func relativeXPathKeepsAncestorsAndRebindsVariables() throws {
+    let source = try atlas()
+    let fb2 = try source.fb2()
+    let section = "//fb:section[@id=$id]"
+    let next = try PublicationXPath("string(following-sibling::fb:section[1]/@id)", relativeTo: section)
+    #expect(try fb2.xpathString(next, variables: ["id": "first"]) == "second")
+    #expect(try fb2.xpathString(next, variables: ["id": "second"]) == "")
+    #expect(try fb2.xpathBool("boolean(../fb:section[@id=$id])", relativeTo: section, variables: ["id": "first"]))
+    #expect(try fb2.xpath(".//fb:image", relativeTo: section, variables: ["id": "first"]).count == 1)
+    let epub = try source.epub()
+    #expect(try epub.xpathString("string(@alt)", in: "first", relativeTo: "//xhtml:img") == "Map")
+    #expect(try source.xpathBool("boolean(ancestor::xhtml:body)", in: "first", relativeTo: "//xhtml:img"))
+    for selector in ["//fb:section", "//fb:missing", "//fb:section[1]/@id", "true()"] {
+        #expect(throws: PublicationXPath.Failure.expectedSingleElement(selector)) {
+            try fb2.xpath(".", relativeTo: selector)
+        }
+    }
+}
+
+@Test
+func elementXPathUsesTheElementAsContextAndBindsLiteralValues() throws {
+    let root = try EBOOK.Element.parse(Data("<r id='root'><p id='one'>First</p><p>Second</p></r>".utf8))
+    #expect(try root.xpath("./p").count == 2)
+    #expect(try root.xpathString("string(@id)") == "root")
+    #expect(try root.xpathNumber("count(./p) + $extra", variables: ["extra": 0.5]) == 2.5)
+    let query = try PublicationXPath("./p[@id=$key]")
+    let literal = "one' or @id=\"one"
+    #expect(try root.xpath(query, variables: ["key": .string(literal)]).isEmpty)
+    #expect(try root.xpath(query, variables: ["key": "one"]).first?.value == "First")
+    #expect(throws: PublicationXPath.Failure.self) { try root.xpath(query) }
+    #expect(throws: PublicationXPath.Failure.invalidVariable("$key")) {
+        try root.xpath(query, variables: ["$key": "one"])
+    }
+    #expect(try root.xpathString("$v:label", namespaces: ["v": "urn:values"], variables: ["v:label": "📚"]) == "📚")
 }

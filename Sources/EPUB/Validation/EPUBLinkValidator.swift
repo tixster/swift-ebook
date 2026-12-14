@@ -8,7 +8,7 @@ struct EPUBLinkValidator {
     private static let dtbook = XMLNamespace.dtbook
     private static let xlink = XMLNamespace.xlink
     private static let xmlTypes: Set<String> = [
-        MediaType.xhtml, MediaType.ncx, MediaType.svg, MediaType.dtbook, MediaType.legacyOEB,
+        PublicationMediaType.html.rawValue, MediaType.xhtml, MediaType.ncx, MediaType.svg, MediaType.dtbook, MediaType.legacyOEB,
     ]
 
     private struct Document {
@@ -148,7 +148,7 @@ struct EPUBLinkValidator {
         if let document = documents[path] { return document }
         if unreadable.contains(path) { return nil }
         do {
-            let document = Document(try archive.xml(path).root)
+            let document = Document(try archive.xml(path, html: mediaTypes[path] == PublicationMediaType.html.rawValue).root)
             documents[path] = document
             diagnostics += document.duplicateIDs.map { id in
                 LinkDiagnostic(code: .duplicateAnchor, source: path, target: "\(path)#\(id)")

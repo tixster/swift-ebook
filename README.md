@@ -43,7 +43,9 @@ try revised.write(to: URL(fileURLWithPath: "field-notes.fb2.zip"), as: .fb2(.zip
 ## Installation
 
 Requires Swift 6.4. Apple deployment targets are macOS 12, iOS 15, watchOS 9,
-tvOS 15, and visionOS 1. The CI workflow targets Linux with Swift 6.4.
+tvOS 15, and visionOS 1. XML, HTML, and XPath use [swift-libxml2](https://github.com/tixster/swift-libxml2)
+from its `main` branch. On Debian or Ubuntu install `libxml2-dev` and `pkg-config`.
+Apple SDKs include libxml2.
 
 Add the dependency to your package manifest, then add the library product to
 your target.
@@ -165,7 +167,7 @@ let uses = try book.usages(of: "map")
 let duplicates = book.duplicateResources()
 let unused = book.unusedResources()
 let updated = try book.removingResource(id: "old-map", redirectingTo: "map")
-let sources = try book.xpath("//img[@alt='Map']/@src", in: "intro")
+let sources = try book.xpath("//xhtml:img[@alt='Map']/@src", in: "intro")
 ```
 
 Use the editable `EBOOK` model for resource analysis and replacement.
@@ -178,6 +180,11 @@ resource of the same declared type.
 let titles = try epub.xpath("//dc:title/text()")      // OPF
 let images = try epub.xpath("//xhtml:img/@src", in: "intro")
 let notes = try fb2.xpath("//fb:body[@name='notes']//fb:section/@id")
+let title = try epub.xpathString("normalize-space(//dc:title)")
+let hasCover = try fb2.xpathBool("boolean(//fb:coverpage)")
+let paragraphs = try fb2.xpathNumber(
+    "count(.//fb:p)", relativeTo: "//fb:section[@id=$id]", variables: ["id": "chapter-1"]
+)
 ```
 
 See [XPath support](Sources/EBOOKCore/EBOOKCore.docc/PublicationQueries.md)

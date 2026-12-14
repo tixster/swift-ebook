@@ -46,7 +46,7 @@ func optimizationPreservesReferencesAndReadingContent() throws {
     #expect(result.book.resources.map(\.id) == ["original"])
     #expect(result.book.navigation.first?.target == "text-one/intro.xhtml")
     #expect(result.book.plainText() == book.plainText())
-    #expect(try result.book.xpath("//img/@src", in: "intro").first?.value == "../art/first-map.png")
+    #expect(try result.book.xpath("//xhtml:img/@src", in: "intro").first?.value == "../art/first-map.png")
     #expect(try result.book.optimized(options: options).report.savedBytes == 0)
     #expect(book.resources.count == 3)
     #expect(book.documents.count == 2)
@@ -105,7 +105,7 @@ func normalizingPathsAvoidsCollisionsAndRejectsDuplicateIDs() throws {
     )
     let result = try book.optimized(options: [.normalizePaths, .deduplicateResources])
     #expect(result.book.resources.first?.source == book.resources.first?.source)
-    #expect(try result.book.xpath("//img/@src", in: "intro").first?.value == "../art/first%20map.png")
+    #expect(try result.book.xpath("//xhtml:img/@src", in: "intro").first?.value == "../art/first%20map.png")
     #expect(try result.book.epub().linkDiagnostics().isEmpty)
     book.resources.append(
         .init(id: "distinct", mediaType: .png, source: .file(path: "different.png", data: Data([78])))

@@ -55,10 +55,10 @@ func replacesAcrossMarkupAndPreservesAttributesAndUnrelatedText() throws {
         .replacingText("cafe au", with: "чай", options: [.diacriticInsensitive])
         .replacingText("Карта", with: "План & вид")
     #expect(changed.plainText() == "📚 Казань и Москва2. Казань!\nчай lait. café\nПлан & вид")
-    #expect(try changed.xpath("//strong", in: "main").count == 1)
-    #expect(try changed.xpath("//img/@src", in: "main").first?.value == "m.png")
-    #expect(try changed.xpath("//title", in: "main").first?.value == "Москва")
-    #expect(try changed.xpath("//script", in: "main").first?.value == "Москва")
+    #expect(try changed.xpath("//xhtml:strong", in: "main").count == 1)
+    #expect(try changed.xpath("//xhtml:img/@src", in: "main").first?.value == "m.png")
+    #expect(try changed.xpath("//xhtml:title", in: "main").first?.value == "Москва")
+    #expect(try changed.xpath("//xhtml:script", in: "main").first?.value == "Москва")
     #expect(changed.documents.last?.plainText() == "Москва")
     #expect(
         try book.documents[0].replacingText("cafe", with: "X", options: [.diacriticInsensitive]).plainText().contains(
@@ -166,8 +166,8 @@ func replacementsRetainNestedFormattingAndRejectCellBoundaries() throws {
     let source = EBOOK.Document(id: "test", title: "Test", root: root)
     let edited = try source.replacingText("one two three", with: "📘", options: [.caseInsensitive])
     #expect(edited.plainText() == "📘, 📘.\nred blue")
-    #expect(try edited.root.xpath("//strong[@id='s']").first?.value == "📘")
-    #expect(try edited.root.xpath("//strong/em").count == 1)
+    #expect(try edited.root.xpath("//xhtml:strong[@id='s']").first?.value == "📘")
+    #expect(try edited.root.xpath("//xhtml:strong/xhtml:em").count == 1)
     #expect(throws: EBOOK.SearchError.structuralBoundary(chapterID: "test")) {
         try source.replacingText("red blue", with: "green")
     }

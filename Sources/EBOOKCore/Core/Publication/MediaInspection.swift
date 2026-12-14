@@ -80,6 +80,7 @@ extension PublicationMediaType {
         if bytes.contains(60), let root = try? PublicationXML(data: Data(data.prefix(8192)), scope: .root).root {
             if root.localName == "svg" { return .svg }
             if root.matches("html", in: XMLNamespace.xhtml) { return .xhtml }
+            if root.localName.lowercased() == "html" && root.namespace == nil { return .html }
             return .xml
         }
         return nil

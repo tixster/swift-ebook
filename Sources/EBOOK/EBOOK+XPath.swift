@@ -1,25 +1,20 @@
 public import EBOOKCore
-import Foundation
 
-extension EBOOK.Element {
-    public func xpath(_ expression: String, namespaces: [String: String] = [:]) throws -> [PublicationXPath.Match] {
-        try xpath(PublicationXPath(expression, namespaces: namespaces))
-    }
-
-    public func xpath(_ query: PublicationXPath) throws -> [PublicationXPath.Match] {
-        try query.evaluate(PublicationXML(data: Data(markup().utf8)).root)
+extension EBOOK.Element: PublicationXPathQueryable {
+    public func evaluateXPath(
+        _ query: borrowing PublicationXPath, variables: PublicationXPath.Variables = [:]
+    ) throws -> PublicationXPath.Result {
+        try query.evaluate(data: data(), fromRoot: true, variables: variables)
     }
 }
 
-extension EBOOK {
-    public func xpath(
-        _ expression: String,
-        in chapterID: String,
-        namespaces: [String: String] = [:]
-    ) throws -> [PublicationXPath.Match] {
+extension EBOOK: PublicationXPathResources {
+    public func evaluateXPath(
+        _ query: borrowing PublicationXPath, in chapterID: String, variables: PublicationXPath.Variables = [:]
+    ) throws -> PublicationXPath.Result {
         guard let document = documents.first(where: { $0.id == chapterID }) else {
             throw Failure.unknownDocument(chapterID)
         }
-        return try document.root.xpath(expression, namespaces: namespaces)
+        return try document.root.evaluateXPath(query, variables: variables)
     }
 }

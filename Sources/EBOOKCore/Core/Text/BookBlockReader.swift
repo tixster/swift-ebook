@@ -15,7 +15,7 @@ extension PublicationXML.Element: BlockMarkup {
             switch child {
             case let .element(value): element(value)
             case let .text(value): text(value)
-            case .markup: break
+            case .comment, .processingInstruction: break
             }
         }
     }

@@ -8,13 +8,11 @@ extension EBOOK {
     /// - Parameters:
     ///   - book: Publication to import or edit.
     public init(fb2 book: FB2) throws {
-        let xml = try PublicationXML(data: book.editingSnapshot())
-        let root = xml.root
-        let metadata = FB2.publicationMetadata(in: root)
+        let metadata = book.metadata
         let usedIDs = Set(book.resources.map(\.id))
         var documentIDs = usedIDs
-        let nativeChapters = root.all(.body, in: XMLNamespace.fictionBook).enumerated().flatMap { bodyIndex, rawBody in
-            let body = Element(rawBody, standalone: true)
+        let bodies = book.readBodies { $0.map { Element($0, standalone: true) } }
+        let nativeChapters = bodies.enumerated().flatMap { bodyIndex, body in
             let sections = body.elements.filter { $0.tag == .section }
             let preamble = body.children.filter { $0.element?.tag != .section }
             let fallback = body[child: .title]?.text ?? body.attributes[.name] ?? metadata.title
@@ -56,12 +54,7 @@ extension EBOOK {
             )
         }
 
-        let cover = root.first("description", in: XMLNamespace.fictionBook)?
-            .first("title-info", in: XMLNamespace.fictionBook)?
-            .first("coverpage", in: XMLNamespace.fictionBook)?
-            .first(.image, in: XMLNamespace.fictionBook)?
-            .attribute(.href, in: XMLNamespace.xlink)
-            .flatMap(Self.fragmentID)
+        let cover = book.coverImageReferences.first.flatMap(Self.fragmentID)
 
         let contentImport = FB2ContentImport(chapters: nativeChapters, resources: resources)
         let documents = nativeChapters.map { chapter in

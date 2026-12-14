@@ -192,7 +192,7 @@ enum EPUBPageListMarkup {
                 }
                 if element.localName == "svg" { return element.first(.title, in: element.namespace ?? "")?.text ?? "" }
                 return element.children.map(text).joined()
-            case .markup: return ""
+            case .comment, .processingInstruction: return ""
             }
         }
         let label = normalized(link.children.map(text).joined())

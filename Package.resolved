@@ -1,5 +1,5 @@
 {
-  "originHash" : "eaa87569b151bdfffd8e589dc227546dc1e1919a46cf1acfd53359a7bd4d2e39",
+  "originHash" : "7a434c717f0afe6aedbe11a0c2d178a395db380ee302d9d1cbedbd87a8e5ce0d",
   "pins" : [
     {
       "identity" : "swift-asn1",
@@ -17,6 +17,15 @@
       "state" : {
         "revision" : "b0b1963823fe828065ef49c09c8c9489f43cf7be",
         "version" : "5.2.0"
+      }
+    },
+    {
+      "identity" : "swift-libxml2",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/tixster/swift-libxml2.git",
+      "state" : {
+        "branch" : "main",
+        "revision" : "163994c029c0e85d1f38801b68ebd22509433bb7"
       }
     },
     {

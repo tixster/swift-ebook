@@ -49,7 +49,7 @@ extension EPUB.XHTMLDocument {
                 ],
                 content: nil
             )
-            head.insertChild(try PublicationXML(data: Data(markup.utf8)).root)
+            try head.insertChild(PublicationXML(data: Data(markup.utf8)).root)
         }
         return try Self(data: xml.serialized())
     }
@@ -59,9 +59,9 @@ extension EPUB.XHTMLDocument {
         guard let body = xml.root.first(.body, in: XMLNamespace.xhtml) else { throw Failure.missingHTMLBody }
         for node in content {
             let markup = try XHTMLTextMarkup.write([node], version: version)
-            let element = try PublicationXML(data: Data(markup.utf8)).root
-            element.setAttribute("xmlns", to: XMLNamespace.xhtml)
-            body.insertChild(element)
+            let fragment = "<body xmlns=\"\(XMLNamespace.xhtml)\">\(markup)</body>"
+            let container = try PublicationXML(data: Data(fragment.utf8)).root
+            for element in container.elements { try body.insertChild(element) }
         }
         return try Self(data: xml.serialized())
     }

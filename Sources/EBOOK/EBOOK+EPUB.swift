@@ -74,11 +74,11 @@ extension EBOOK {
             case let .archive(path):
                 let data = try book.resourceData(id: resource.id)
                 let editable =
-                    resource.mediaType == MediaType.xhtml.rawValue
+                    resource.publicationMediaType == .html || resource.mediaType == MediaType.xhtml.rawValue
                     || (spine[resource.id] != nil
                         && [MediaType.svg.rawValue, MediaType.dtbook.rawValue].contains(resource.mediaType))
                 if editable {
-                    let root = try Element.parse(data)
+                    let root = try Element(PublicationXML(data: data, html: resource.publicationMediaType == .html).root)
                     let title =
                         labels[path] ?? root[child: .head]?[child: .title]?.text
                         ?? root[child: .title]?.text ?? resource.id

@@ -49,7 +49,7 @@ enum EPUBLandmarkMarkup {
                     children: children
                 )
                 guard labels.count == 1, sublists.count <= 1,
-                    item.elements.elementsEqual(labels + sublists, by: { $0 === $1 }),
+                    item.elements.elementsEqual(labels + sublists, by: { $0 == $1 }),
                     !linked || href != nil, valid(entry)
                 else {
                     issues.append(.init(code: .invalidLandmark, context: itemPath))

@@ -66,7 +66,7 @@ private let sample = """
     #expect(reopened.imageReferences == book.imageReferences)
     #expect(try reopened.resourceData(id: "cover.png") == expectedPNG)
     #expect(output.contains(#"<fb:book-title xml:lang="ru">"#))
-    #expect(output.contains(#"alt="A&#x9;B""#))
+    #expect(try reopened.xpath("//@alt").contains { $0.value == "A\tB" })
     #expect(output.contains("<fb:keywords>книга, тест</fb:keywords>"))
     #expect(output.contains("До <fb:emphasis>важного</fb:emphasis><!-- comment --> после &lt;примера&gt;."))
     #expect(output.contains("<?xml-stylesheet"))

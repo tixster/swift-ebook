@@ -75,7 +75,7 @@ enum EPUBFontObfuscation: String {
         #endif
     }
 
-    static func idpfEncryptionDocument(paths: [String]) -> Data {
+    static func idpfEncryptionDocument(paths: [String]) throws -> Data {
         let entries = paths.map { path in
             """
             <enc:EncryptedData>
@@ -90,6 +90,6 @@ enum EPUBFontObfuscation: String {
             \(entries)
             </encryption>
             """
-        return Data(document.utf8)
+        return try PublicationXML.encode(document)
     }
 }

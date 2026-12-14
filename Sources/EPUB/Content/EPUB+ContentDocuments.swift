@@ -465,7 +465,7 @@ extension EPUB {
                 <docTitle><text>\(PublicationXML.escape(bookTitle))</text></docTitle><navMap>\(points)</navMap>\(pages.markup)
                 </ncx>
                 """
-            return Asset(id: id, mediaType: .ncx, source: .file(path: "toc.ncx", data: Data(ncx.utf8)))
+            return Asset(id: id, mediaType: .ncx, source: .file(path: "toc.ncx", data: try PublicationXML.encode(ncx)))
         case .epub3:
             let title = PublicationXML.escape(contentsTitle)
             let landmarkSection = try landmarks.map(EPUBLandmarkMarkup.write) ?? ""
@@ -482,7 +482,7 @@ extension EPUB {
                 <body><nav epub:type="\(EPUBNavigationType.contents)"><h1>\(title)</h1><ol>\(links)</ol></nav>\(pages.markup)\(landmarkSection)</body>
                 </html>
                 """
-            return Asset(id: id, path: "navigation.xhtml", xhtml: try XHTMLDocument(data: Data(nav.utf8)))
+            return Asset(id: id, path: "navigation.xhtml", xhtml: try XHTMLDocument(data: PublicationXML.encode(nav)))
         }
     }
 }

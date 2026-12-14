@@ -4,14 +4,16 @@
     import Foundation
 #endif
 
-/// Inspects the prolog before handing the document to FoundationXML. On some platforms
-/// XMLParser does not report entity declarations and can silently drop entity references.
+/// Reject entity declarations before XML2 parses the DTD, while allowing legacy external DOCTYPEs.
 enum XMLProlog {
-    static func entityDeclaration(in data: Data) -> (line: Int, column: Int)? {
+    static func inspect(_ data: Data) throws -> Range<Int>? {
         let bytes = data.span
         var scanner = Scanner(bytes)
-        guard scanner.findEntityDeclaration(in: bytes) else { return nil }
-        return scanner.location(in: bytes)
+        if scanner.findEntityDeclaration(in: bytes) {
+            let location = scanner.location(in: bytes)
+            throw PublicationXML.ParseError(line: location.line, column: location.column, isEntityDeclaration: true)
+        }
+        return scanner.doctype
     }
 
     private struct Scanner {
@@ -19,6 +21,7 @@ enum XMLProlog {
         let firstByte: Int
         let asciiByte: Int
         var offset: Int
+        var doctype: Range<Int>?
 
         init(_ bytes: Span<UInt8>) {
             let first = bytes.count > 0 ? bytes[0] : nil
@@ -82,7 +85,10 @@ enum XMLProlog {
                     } else if consume("<?", in: bytes) {
                         skip(through: "?>", in: bytes)
                     } else if consume("<!DOCTYPE", in: bytes) {
-                        return findEntityInDoctype(in: bytes)
+                        let start = offset - "<!DOCTYPE".utf8.count * width
+                        if findEntityInDoctype(in: bytes) { return true }
+                        if consume(">", in: bytes) { doctype = start..<offset }
+                        return false
                     } else {
                         return false
                     }
@@ -95,7 +101,7 @@ enum XMLProlog {
             var inSubset = false
             while let value = byte(at: offset, in: bytes) {
                 if inSubset {
-                    if value == 0x5D { return false }  // ]
+                    if value == 0x5D { inSubset = false }  // ]
                     if matches("<!ENTITY", in: bytes) { return true }
                     if consume("<!--", in: bytes) {
                         skip(through: "-->", in: bytes)

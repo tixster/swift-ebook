@@ -22,7 +22,7 @@ enum EPUBPackageCollectionMarkup {
             let expected = metadata + children + links
             if roles.isEmpty || !roles.allSatisfy(isRole) || (direction == nil && element.attributes[.dir] != nil)
                 || metadata.count > 1 || (children.isEmpty && links.isEmpty)
-                || !element.elements.elementsEqual(expected, by: { $0 === $1 })
+                || !element.elements.elementsEqual(expected, by: { $0 == $1 })
             {
                 issues.append(.init(code: .invalidPackageCollection, context: path))
             }

@@ -61,7 +61,7 @@ extension EBOOK {
                 let entries = book.readingOrder.compactMap { entry -> EPUB.Resource? in
                     guard entry.isLinear, let item = manifest[entry.resourceID],
                         case .archive = item.location, item.id != book.navigationDocument?.id,
-                        [MediaType.xhtml, MediaType.svg, MediaType.dtbook].contains(item.publicationMediaType)
+                        [MediaType.xhtml, MediaType.html, MediaType.svg, MediaType.dtbook].contains(item.publicationMediaType)
                     else { return nil }
                     return item
                 }
@@ -69,7 +69,7 @@ extension EBOOK {
                     let item = entries[i]
                     guard case let .archive(path) = item.location else { throw Failure.invalidDocument(item.id) }
                     let data = try cache.read(item.id) { try book.resourceData(id: item.id) }
-                    let root = try Element.parse(data)
+                    let root = try Element(PublicationXML(data: data, html: item.publicationMediaType == .html).root)
                     let title = root[child: .head]?[child: .title]?.text ?? root[child: .title]?.text ?? item.id
                     return Document(
                         id: item.id,

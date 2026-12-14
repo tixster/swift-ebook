@@ -12,9 +12,9 @@ extension FB2 {
     /// - Parameters:
     ///   - changes: Closure that updates the selected value.
     public func edit(_ changes: (Editor) throws -> Void) throws -> FB2 {
-        let editor = try Editor(data: editingSnapshot())
+        let editor = try makeEditor()
         try changes(editor)
-        return try FB2(xmlData: editor.finalizedData(), mode: .strict)
+        return try FB2(document: editor.finalizedDocument(), mode: .strict)
     }
 
     /// The top-level sections of the main body, including sections without an XML ID.
@@ -38,8 +38,8 @@ extension FB2 {
         private let document: PublicationXML
         private var bodiesWithRemovedSections: [PublicationXML.Element] = []
 
-        fileprivate init(data: Data) throws {
-            document = try PublicationXML(data: data)
+        init(document: consuming PublicationXML) {
+            self.document = document
         }
 
         public var description: Description? { document.root.first("description").map(FB2MetadataMarkup.read) }
@@ -77,8 +77,8 @@ extension FB2 {
             let additions = try Self.additions(from: &writer)
             let externalIDs = Self.identifiers(in: document.root, excluding: element)
             try Self.validateIDs(writer.identifiers, against: externalIDs)
-            Self.updateMetadata(in: element, before: baseline, after: replacement)
-            insert(additions)
+            try Self.updateMetadata(in: element, before: baseline, after: replacement)
+            try insert(additions)
             return self
         }
 
@@ -95,11 +95,11 @@ extension FB2 {
             let additions = try Self.additions(from: &writer)
             try Self.validateIDs(writer.identifiers, against: reserved)
             if let old {
-                _ = document.root.replaceChild(old, with: replacement)
+                try document.root.replaceChild(old, with: replacement)
             } else {
-                document.root.insertChild(replacement, before: document.root.first(.body))
+                try document.root.insertChild(replacement, before: document.root.first(.body))
             }
-            insert(additions)
+            try insert(additions)
             return self
         }
 
@@ -136,8 +136,8 @@ extension FB2 {
             let index = index ?? children.count
             guard (0...children.count).contains(index) else { throw Failure.invalidSectionIndex(index) }
             let authored = try author(section)
-            parent.insertChild(authored.section, before: children.indices.contains(index) ? children[index] : nil)
-            insert(authored.additions)
+            try parent.insertChild(authored.section, before: children.indices.contains(index) ? children[index] : nil)
+            try insert(authored.additions)
             return self
         }
 
@@ -148,8 +148,8 @@ extension FB2 {
         public func replaceSection(at location: SectionLocation, with section: Section) throws -> Self {
             let (parent, child) = try parentAndSection(at: location)
             let authored = try author(section, replacing: child)
-            _ = parent.replaceChild(child, with: authored.section)
-            insert(authored.additions)
+            try parent.replaceChild(child, with: authored.section)
+            try insert(authored.additions)
             return self
         }
 
@@ -158,19 +158,20 @@ extension FB2 {
         @discardableResult
         public func removeSection(at location: SectionLocation) throws -> Self {
             let (parent, child) = try parentAndSection(at: location)
-            parent.removeChild(child)
-            if parent.isFB2(.body), !bodiesWithRemovedSections.contains(where: { $0 === parent }) {
+            try parent.removeChild(child)
+            if parent.isFB2(.body), !bodiesWithRemovedSections.contains(where: { $0 == parent }) {
                 bodiesWithRemovedSections.append(parent)
             }
             return self
         }
 
-        fileprivate func finalizedData() throws -> Data {
+        fileprivate func finalizedDocument() throws -> PublicationXML {
             for body in bodiesWithRemovedSections where body.all(.section).isEmpty {
-                guard body !== document.root.first(.body) else { throw CreationError.missingField("sections") }
-                document.root.removeChild(body)
+                guard body != document.root.first(.body) else { throw CreationError.missingField("sections") }
+                try document.root.removeChild(body)
             }
-            return document.serialized()
+            // The caller can retain the editor after the batch. Isolate the returned book.
+            return try document.cloned()
         }
 
         /// Moves a section within its parent. The index refers to its position after the move.
@@ -183,10 +184,10 @@ extension FB2 {
             let (parent, child) = try parentAndSection(at: location)
             let siblings = parent.all(.section)
             guard siblings.indices.contains(index) else { throw Failure.invalidSectionIndex(index) }
-            guard siblings[index] !== child else { return self }
-            let remaining = siblings.filter { $0 !== child }
-            parent.removeChild(child)
-            parent.insertChild(child, before: remaining.indices.contains(index) ? remaining[index] : nil)
+            guard siblings[index] != child else { return self }
+            let remaining = siblings.filter { $0 != child }
+            try parent.removeChild(child)
+            try parent.insertChild(child, before: remaining.indices.contains(index) ? remaining[index] : nil)
             return self
         }
 
@@ -200,9 +201,9 @@ extension FB2 {
             let (_, child) = try parentAndSection(at: location)
             let replacement = try Self.element("<title><p>\(PublicationXML.escape(title))</p></title>")
             if let original = child.first(.title) {
-                _ = child.replaceChild(original, with: replacement)
+                try child.replaceChild(original, with: replacement)
             } else {
-                child.insertChild(replacement, before: child.elements.first)
+                try child.insertChild(replacement, before: child.elements.first)
             }
             return self
         }
@@ -260,20 +261,19 @@ extension FB2 {
             return (body, try writer.binaries.map { try element($0) })
         }
 
-        private func insert(_ additions: Additions) {
+        private func insert(_ additions: Additions) throws {
             if let addedBody = additions.notesBody {
                 let root = document.root
                 let notesBody = root.all(.body).first { $0.attributes[.name] == "notes" }
                 if let notesBody {
                     for section in addedBody.all(.section) {
-                        Self.declareNamespaces(on: section)
-                        notesBody.insertChild(section)
+                        try notesBody.insertChild(section)
                     }
                 } else {
-                    root.insertChild(addedBody, before: root.first(.binary))
+                    try root.insertChild(addedBody, before: root.first(.binary))
                 }
             }
-            for binary in additions.binaries { document.root.insertChild(binary) }
+            for binary in additions.binaries { try document.root.insertChild(binary) }
         }
 
         private static func identifiers(
@@ -282,7 +282,7 @@ extension FB2 {
         ) -> Set<String> {
             var ids: Set<String> = []
             func collect(_ element: PublicationXML.Element) {
-                guard element !== excluded else { return }
+                guard element != excluded else { return }
                 for name in MarkupAttribute.identifiers {
                     if let id = element.attributes[name] { ids.insert(id) }
                 }
@@ -304,26 +304,20 @@ extension FB2 {
                 )
             )
             guard let child = document.root.elements.first else { throw Failure.invalidFragment }
-            declareNamespaces(on: child)
             return child
-        }
-
-        private static func declareNamespaces(on element: PublicationXML.Element) {
-            element.setAttribute("xmlns", to: XMLNamespace.fictionBook)
-            element.setAttribute("xmlns:xlink", to: XMLNamespace.xlink)
         }
 
         private static func updateMetadata(
             in target: PublicationXML.Element,
             before: PublicationXML.Element,
             after: PublicationXML.Element
-        ) {
+        ) throws {
             let names = (before.elements + after.elements).map(\.localName)
             var visited: Set<String> = []
             for name in names where visited.insert(name).inserted {
                 let previous = before.all(name)
                 let replacement = after.all(name)
-                guard previous.map({ $0.serializedMarkup() }) != replacement.map({ $0.serializedMarkup() }) else {
+                guard !previous.elementsEqual(replacement, by: { $0.hasSameMarkup(as: $1) }) else {
                     continue
                 }
                 let original = target.all(name)
@@ -331,18 +325,18 @@ extension FB2 {
                 if ["title-info", "src-title-info", "document-info", "publish-info"].contains(name),
                     let old = previous.first, let new = replacement.first, let current = original.first
                 {
-                    updateMetadata(in: current, before: old, after: new)
+                    try updateMetadata(in: current, before: old, after: new)
                     continue
                 }
 
                 let sharedPrefix = zip(previous, replacement).prefix {
-                    $0.serializedMarkup() == $1.serializedMarkup()
+                    $0.hasSameMarkup(as: $1)
                 }.count
                 let sharedSuffix = zip(
                     previous.dropFirst(sharedPrefix).reversed(),
                     replacement.dropFirst(sharedPrefix).reversed()
                 )
-                .prefix { $0.serializedMarkup() == $1.serializedMarkup() }.count
+                .prefix { $0.hasSameMarkup(as: $1) }.count
                 let nextNames = after.elements.drop(while: { !$0.isFB2(name) }).drop(while: { $0.isFB2(name) })
                     .map(\.localName)
                 let rangeEnd = max(sharedPrefix, original.count - sharedSuffix)
@@ -357,17 +351,15 @@ extension FB2 {
                     let (old, new) = pair
                     let position = sharedPrefix + index
                     if previous.indices.contains(position),
-                        previous[position].serializedMarkup() == new.serializedMarkup()
+                        previous[position].hasSameMarkup(as: new)
                     {
                         continue
                     }
-                    declareNamespaces(on: new)
-                    _ = target.replaceChild(old, with: new)
+                    try target.replaceChild(old, with: new)
                 }
-                for old in removed.dropFirst(inserted.count) { target.removeChild(old) }
+                for old in removed.dropFirst(inserted.count) { try target.removeChild(old) }
                 for new in inserted.dropFirst(removed.count) {
-                    declareNamespaces(on: new)
-                    target.insertChild(new, before: next)
+                    try target.insertChild(new, before: next)
                 }
             }
         }
@@ -384,7 +376,7 @@ extension FB2.Editor {
         for item in assets.additions {
             try writer.attachment(.init(id: item.id, mediaType: item.type, data: item.data))
         }
-        for binary in writer.binaries { document.root.insertChild(try Self.element(binary)) }
+        for binary in writer.binaries { try document.root.insertChild(Self.element(binary)) }
     }
 
     func appendImage(_ block: FB2.Section.Block, in id: String) throws {
@@ -394,7 +386,7 @@ extension FB2.Editor {
         var writer = FB2ContentWriter()
         let paragraph = try writer.block(block)
         let markup = section.first(.section) == nil ? paragraph : "<section>\(paragraph)</section>"
-        section.insertChild(try Self.element(markup))
+        try section.insertChild(Self.element(markup))
     }
 
     func installCSS(_ css: String) throws {
@@ -405,6 +397,6 @@ extension FB2.Editor {
             attributes: ["type": "text/css"],
             content: PublicationXML.escape(css)
         )
-        document.root.insertChild(try Self.element(markup), before: document.root.first("description"))
+        try document.root.insertChild(Self.element(markup), before: document.root.first("description"))
     }
 }

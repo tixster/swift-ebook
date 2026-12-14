@@ -31,7 +31,7 @@ package final class AdaptiveLock<State: Sendable>: Sendable {
 
     }
 
-    package func withLock<Result: Sendable>(
+    package func withLock<Result>(
         _ operation: (inout State) throws -> Result
     ) rethrows -> Result {
         try storage.withLock(operation)

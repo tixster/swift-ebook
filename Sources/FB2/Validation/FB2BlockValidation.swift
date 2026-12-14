@@ -5,7 +5,7 @@ enum FB2BlockValidation {
     private typealias Element = PublicationXML.Element
     private typealias Diagnostic = FB2.Diagnostic
 
-    static func diagnostics(in root: PublicationXML.Element) -> [FB2.Diagnostic] {
+    static func diagnostics(in root: PublicationXML.Element, change: FB2BlockReplacement? = nil) -> [FB2.Diagnostic] {
         var diagnostics: [Diagnostic] = []
         // Swift strings compare canonically equivalent spellings as equal. XML IDs use exact characters.
         var identifiers: [[UInt8]: Bool] = [:]
@@ -49,7 +49,11 @@ enum FB2BlockValidation {
             var indices: [String: Int] = [:]
             for child in element.elements {
                 indices[child.localName, default: 0] += 1
-                visit(child, parent: name, path: "\(path)/\(child.localName)[\(indices[child.localName, default: 0])]")
+                visit(
+                    change?.applying(to: child) ?? child,
+                    parent: name,
+                    path: "\(path)/\(child.localName)[\(indices[child.localName, default: 0])]"
+                )
             }
         }
         visit(root, parent: nil, path: "/FictionBook")
@@ -83,7 +87,8 @@ enum FB2BlockValidation {
         case .epigraph: [.init([.p, .poem, .cite, .emptyLine]), .init([.textAuthor])]
         case .table: [.init([.tr], minimum: 1)]
         case .tr: [.init([.td, .th], minimum: 1)]
-        case .title where [.body, .section, .poem, .stanza].contains(MarkupTag(rawValue: parent ?? "")): [.init([.p, .emptyLine])]
+        case .title where [.body, .section, .poem, .stanza].contains(MarkupTag(rawValue: parent ?? "")):
+            [.init([.p, .emptyLine])]
         case .annotation, .history: [.init([.p, .poem, .cite, .subtitle, .table, .emptyLine])]
         default: nil
         }

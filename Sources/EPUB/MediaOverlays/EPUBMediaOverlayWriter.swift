@@ -50,7 +50,7 @@ enum EPUBMediaOverlayWriter {
             return Asset(
                 id: overlay.id,
                 mediaType: .smil,
-                source: .file(path: overlay.path, data: Data(document.utf8)),
+                source: .file(path: overlay.path, data: try PublicationXML.encode(document)),
                 properties: writer.hasRemoteAudio ? ["remote-resources"] : []
             )
         }

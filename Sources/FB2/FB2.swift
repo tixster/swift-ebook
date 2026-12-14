@@ -9,7 +9,7 @@
 
 /// An editable FictionBook 2 document. Editing its metadata preserves the original content tree.
 /// Copies can be edited independently.
-public struct FB2: Sendable {
+public struct FB2: Sendable, PublicationXPathQueryable {
     public let diagnostics: [Diagnostic]
     public let linkDiagnostics: [LinkDiagnostic]
 
@@ -20,11 +20,11 @@ public struct FB2: Sendable {
     public var publicationIdentifier: PublicationIdentifier? { metadata.publicationIdentifier }
 
     public var metadata: PublicationMetadata {
-        access.withLock { _ in Self.publicationMetadata(in: xml.root) }
+        access.withLock { _ in Self.publicationMetadata(in: storage.xml.root) }
     }
 
     public var description: Description? {
-        access.withLock { _ in xml.root.first("description").map(FB2MetadataMarkup.read) }
+        access.withLock { _ in storage.xml.root.first("description").map(FB2MetadataMarkup.read) }
     }
 
     public var authors: [Author] {
@@ -38,7 +38,7 @@ public struct FB2: Sendable {
     }
     public var illustrators: [String] {
         access.withLock { _ in
-            xml.root.first("description")?.all("custom-info").filter {
+            storage.xml.root.first("description")?.all("custom-info").filter {
                 $0.attributes[.infoType] == CustomInfo.illustratorType
             }
             .map(\.text) ?? []
@@ -59,7 +59,7 @@ public struct FB2: Sendable {
     /// Embedded stylesheets in document order.
     public var stylesheets: [Stylesheet] {
         access.withLock { _ in
-            xml.root.all(.stylesheet).compactMap { element in
+            storage.xml.root.all(.stylesheet).compactMap { element in
                 element.attributes[.type].map { Stylesheet(mediaType: $0, content: element.text) }
             }
         }
@@ -75,7 +75,7 @@ public struct FB2: Sendable {
     /// Image links in the reading content, in document order.
     public var imageReferences: [String] {
         access.withLock { _ in
-            xml.root.all(.body).flatMap { body in
+            storage.xml.root.all(.body).flatMap { body in
                 FB2DocumentValidator.images(in: body).compactMap(\.link)
             }
         }
@@ -92,7 +92,7 @@ public struct FB2: Sendable {
     /// Selects referenced binary images in a section, including nested sections.
     public func resources(matching filter: ResourceFilter, in chapterID: String) throws -> [PublicationResource] {
         let references = try access.withLock { _ -> [String] in
-            for body in xml.root.all(.body) {
+            for body in storage.xml.root.all(.body) {
                 if let section = body.path(to: { $0.isFB2(.section) && $0.matchesID(chapterID) })?.last {
                     return FB2DocumentValidator.images(in: section).compactMap { $0.link.flatMap(FB2LinkValidator.fragment) }
                 }
@@ -105,7 +105,7 @@ public struct FB2: Sendable {
     /// The main body and additional bodies, including notes, in document order.
     public var textBodies: [TextBody] {
         access.withLock { _ in
-            xml.root.all(.body).enumerated().map { bodyIndex, body in
+            storage.xml.root.all(.body).enumerated().map { bodyIndex, body in
                 TextBody(body, index: bodyIndex)
             }
         }
@@ -126,7 +126,7 @@ public struct FB2: Sendable {
                 }
                 return nil
             }
-            return xml.root.all(.body).enumerated().lazy.compactMap { index, body in
+            return storage.xml.root.all(.body).enumerated().lazy.compactMap { index, body in
                 find(in: body, at: SectionLocation(bodyIndex: index, sectionIndices: []))
             }.first
         }
@@ -145,7 +145,7 @@ public struct FB2: Sendable {
             guard let id = FB2LinkValidator.fragment(from: href) else {
                 throw NoteResolutionError.invalidReference(href)
             }
-            return try FB2NoteReader(root: xml.root).resolve(id: id)
+            return try FB2NoteReader(root: storage.xml.root).resolve(id: id)
         }
     }
 
@@ -213,7 +213,7 @@ public struct FB2: Sendable {
     /// - Parameters:
     ///   - title: Title of the publication or content item.
     public mutating func replaceTitle(with title: String) throws {
-        ensureUniqueStorage()
+        try ensureUniqueStorage()
         try access.withLock { _ in
             guard titleElement?.replaceText(with: title) == true else { throw Failure.invalidReplacementTitle }
         }
@@ -250,9 +250,10 @@ public struct FB2: Sendable {
     }
 
     /// Queries the native FictionBook document.
-    public func xpath(_ expression: String, namespaces: [String: String] = [:]) throws -> [PublicationXPath.Match] {
-        let query = try PublicationXPath(expression, namespaces: namespaces)
-        return access.withLock { _ in query.evaluate(xml.root) }
+    public func evaluateXPath(
+        _ query: borrowing PublicationXPath, variables: PublicationXPath.Variables = [:]
+    ) throws -> PublicationXPath.Result {
+        try access.withLock { _ in try storage.xml.evaluateXPath(query, variables: variables) }
     }
 
     // MARK: - Internal operations
@@ -267,12 +268,16 @@ public struct FB2: Sendable {
             }
             throw Failure.invalidXML(line: error.line, column: error.column)
         }
+        try self.init(document: xml, mode: mode)
+    }
+
+    init(document xml: consuming PublicationXML, mode: ReadingMode) throws {
         guard xml.root.isFB2("FictionBook") else { throw Failure.notFictionBook }
         let index = FB2DocumentValidator.indexBinaries(in: xml.root)
-        self.storage = Storage(xml: xml, binaries: index.binaries)
         self.diagnostics =
             FB2DocumentValidator.validate(xml.root, binaryIDs: Set(index.binaries.keys)) + index.diagnostics
         self.linkDiagnostics = FB2LinkValidator.validate(xml.root)
+        self.storage = Storage(xml: xml, binaries: index.binaries)
         if mode == .strict && !diagnostics.isEmpty {
             throw Failure.invalidBook(diagnostics)
         }
@@ -283,19 +288,22 @@ public struct FB2: Sendable {
         try access.withLock { _ in
             guard diagnostics.isEmpty else { throw Failure.invalidBook(diagnostics) }
             guard linkDiagnostics.isEmpty else { throw Failure.invalidLinks(linkDiagnostics) }
-            return xml.serialized()
+            return try storage.xml.serialized()
         }
     }
 
-    package func editingSnapshot() -> Data {
-        access.withLock { _ in xml.serialized() }
+    func makeEditor() throws -> Editor {
+        try access.withLock { _ in try Editor(document: storage.xml.cloned()) }
+    }
+
+    package func readBodies<Result: Sendable>(_ transform: ([PublicationXML.Element]) -> Result) -> Result {
+        access.withLock { _ in transform(storage.xml.root.all(.body)) }
     }
 
     // MARK: - Private state
 
     private var storage: Storage
     private var access: AdaptiveLock<Void> { storage.access }
-    private var xml: PublicationXML { storage.xml }
     private var binaries: [[UInt8]: PublicationXML.Element] { storage.binaries }
 
     // All access to the XML tree and its indexed elements is protected by the lock.
@@ -305,7 +313,7 @@ public struct FB2: Sendable {
         let binaries: [[UInt8]: PublicationXML.Element]
         lazy var chapters = xml.root.first(.body)?.all(.section) ?? []
 
-        init(xml: PublicationXML, binaries: [[UInt8]: PublicationXML.Element]) {
+        init(xml: consuming PublicationXML, binaries: [[UInt8]: PublicationXML.Element]) {
             self.xml = xml
             self.binaries = binaries
         }
@@ -315,21 +323,21 @@ public struct FB2: Sendable {
 // MARK: - Private implementation
 
 extension FB2 {
-    private mutating func ensureUniqueStorage() {
+    private mutating func ensureUniqueStorage() throws {
         if !isKnownUniquelyReferenced(&storage) {
-            storage = access.withLock { _ in
-                let copy = xml.cloned()
+            storage = try access.withLock { _ in
+                let copy = try storage.xml.cloned()
                 let index = FB2DocumentValidator.indexBinaries(in: copy.root, validating: false)
                 return Storage(xml: copy, binaries: index.binaries)
             }
         }
     }
 
-    private var titleInfo: PublicationXML.Element? { xml.root.first("description")?.first("title-info") }
+    private var titleInfo: PublicationXML.Element? { storage.xml.root.first("description")?.first("title-info") }
     private var titleElement: PublicationXML.Element? { titleInfo?.first("book-title") }
 
     private func sectionElement(at location: SectionLocation) -> PublicationXML.Element? {
-        let bodies = xml.root.all(.body)
+        let bodies = storage.xml.root.all(.body)
         guard bodies.indices.contains(location.bodyIndex), !location.sectionIndices.isEmpty else { return nil }
         var element = bodies[location.bodyIndex]
         for index in location.sectionIndices {
@@ -346,7 +354,7 @@ extension FB2 {
         in location: SectionLocation,
         at index: Int
     ) throws {
-        ensureUniqueStorage()
+        try ensureUniqueStorage()
         try access.withLock { _ in
             guard diagnostics.isEmpty else { throw Failure.invalidBook(diagnostics) }
             guard linkDiagnostics.isEmpty else { throw Failure.invalidLinks(linkDiagnostics) }
@@ -370,21 +378,19 @@ extension FB2 {
                 throw Failure.invalidXML(line: error.line, column: error.column)
             }
             let newIDs = Set(writer.identifiers.map { Array($0.utf8) })
-            if let duplicate = duplicateID(in: xml.root, excluding: original, ids: newIDs) {
+            if let duplicate = duplicateID(in: storage.xml.root, excluding: original, ids: newIDs) {
                 throw CreationError.duplicateContentIdentifier(duplicate)
             }
-            guard section.replaceChild(original, with: replacement) else {
-                throw Failure.unexpectedSectionBlock(section: location, index: index, expectedElement: tag)
-            }
-            do {
-                let diagnostics = FB2DocumentValidator.validate(xml.root, binaryIDs: Set(binaries.keys))
-                guard diagnostics.isEmpty else { throw Failure.invalidBook(diagnostics) }
-                let links = FB2LinkValidator.validate(xml.root)
-                guard links.isEmpty else { throw Failure.invalidLinks(links) }
-            } catch {
-                _ = section.replaceChild(replacement, with: original)
-                throw error
-            }
+            // Validate the prospective tree before mutating it. Reattaching detached
+            // nodes would add namespace declarations even when the edit is rejected.
+            let change = FB2BlockReplacement(original: original, replacement: replacement)
+            let diagnostics = FB2DocumentValidator.validate(
+                storage.xml.root, binaryIDs: Set(binaries.keys), change: change
+            )
+            guard diagnostics.isEmpty else { throw Failure.invalidBook(diagnostics) }
+            let links = FB2LinkValidator.validate(storage.xml.root, change: change)
+            guard links.isEmpty else { throw Failure.invalidLinks(links) }
+            try section.replaceChild(original, with: replacement)
         }
     }
 
@@ -393,7 +399,7 @@ extension FB2 {
         excluding original: PublicationXML.Element,
         ids: Set<[UInt8]>
     ) -> String? {
-        guard element !== original, !ids.isEmpty else { return nil }
+        guard element != original, !ids.isEmpty else { return nil }
         if let id = element.attributes[.id] ?? element.attributes[.xmlID], ids.contains(Array(id.utf8)) { return id }
         return element.elements.lazy.compactMap { self.duplicateID(in: $0, excluding: original, ids: ids) }.first
     }

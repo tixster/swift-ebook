@@ -49,8 +49,7 @@ struct EPUBPackageWriter {
         }
         if version == .epub2 {
             let namespace = XMLNamespace.ncx
-            let navigation = try? PublicationXML(data: navigationData)
-            let head = navigation?.root.first(.head, in: namespace)
+            let head = try? PublicationXML(data: navigationData).root.first(.head, in: namespace)
             guard
                 head?.all(.meta, in: namespace).contains(where: {
                     $0.attributes[.name] == "dtb:uid" && $0.attributes[.content] == identifier
@@ -119,7 +118,7 @@ struct EPUBPackageWriter {
 
         let archive = try Archive(accessMode: .create)
         try EPUBArchive.add(EPUBArchive.mimetype, path: EPUBArchive.Path.mimetype, compression: .none, to: archive)
-        try EPUBArchive.add(Data(Self.container.utf8), path: EPUBArchive.Path.container, to: archive)
+        try EPUBArchive.add(PublicationXML.encode(Self.container), path: EPUBArchive.Path.container, to: archive)
         var obfuscatedPaths: [String] = []
         let publishedAssets = assets + (legacyNavigation.map { [$0] } ?? [])
         let manifest = try publishedAssets.map { asset in
@@ -179,7 +178,7 @@ struct EPUBPackageWriter {
             \(metadata)<manifest>\(manifest)</manifest><spine\(spineAttributes)>\(spine)</spine>\(guideXML)\(collectionXML)
             </package>
             """
-        try EPUBArchive.add(Data(package.utf8), path: EPUBArchive.Path.defaultPackage, to: archive)
+        try EPUBArchive.add(PublicationXML.encode(package), path: EPUBArchive.Path.defaultPackage, to: archive)
         return archive
     }
 

@@ -109,9 +109,9 @@ extension EBOOK {
         }
 
         public func data() throws -> Data {
-            let data = Data(("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + (try markup())).utf8)
-            _ = try PublicationXML(data: data)
-            return data
+            var writer = try PublicationXML.Writer()
+            try write(to: &writer)
+            return try writer.finish()
         }
     }
 }
@@ -125,10 +125,18 @@ extension EBOOK.Element {
         self.init(element.qualifiedName, attributes: attributes, children: element.children.compactMap(EBOOK.Node.init))
     }
 
-    func markup() throws -> String {
+    fileprivate func write(to writer: inout PublicationXML.Writer) throws {
         guard pending == nil else { throw EBOOK.Failure.invalidResource(name) }
-        let contents = try children.map { try $0.markup() }.joined()
-        return try RichTextXML.element(name, attributes: attributes, content: contents)
+        try writer.element(name, attributes: attributes) { writer in
+            for child in children {
+                switch child {
+                case let .text(value): try writer.text(value)
+                case let .element(element): try element.write(to: &writer)
+                case let .comment(value): try writer.comment(value)
+                case let .processingInstruction(target, data): try writer.instruction(target, data)
+                }
+            }
+        }
     }
 
     func descendants() -> [Self] {
@@ -154,34 +162,8 @@ extension EBOOK.Node {
         switch node {
         case let .text(value): self = .text(value)
         case let .element(element): self = .element(.init(element))
-        case let .markup(value):
-            if value.hasPrefix("<!--") {
-                self = .comment(String(value.dropFirst(4).dropLast(3)))
-            } else if value.hasPrefix("<?") {
-                let parts = value.dropFirst(2).dropLast(2).split(separator: " ", maxSplits: 1)
-                guard let target = parts.first else { return nil }
-                self = .processingInstruction(
-                    target: String(target),
-                    data: parts.dropFirst().first.map(String.init) ?? ""
-                )
-            } else {
-                return nil
-            }
-        }
-    }
-
-    func markup() throws -> String {
-        switch self {
-        case let .text(value): return PublicationXML.escape(value)
-        case let .element(element): return try element.markup()
-        case let .comment(value):
-            guard !value.contains("--"), !value.hasSuffix("-") else { throw EBOOK.Failure.invalidDocument("comment") }
-            return "<!--\(value)-->"
-        case let .processingInstruction(target, data):
-            guard PublicationXML.isQualifiedName(target), target.lowercased() != "xml", !data.contains("?>") else {
-                throw EBOOK.Failure.invalidDocument(target)
-            }
-            return data.isEmpty ? "<?\(target)?>" : "<?\(target) \(data)?>"
+        case let .comment(value): self = .comment(value)
+        case let .processingInstruction(target, data): self = .processingInstruction(target: target, data: data)
         }
     }
 }

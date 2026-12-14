@@ -74,6 +74,6 @@ enum EPUBNCXWriter {
             <docTitle><text>\(PublicationXML.escape(title))</text></docTitle><navMap>\(contents.markup)</navMap>
             </ncx>
             """
-        return Data(ncx.utf8)
+        return try PublicationXML.encode(ncx)
     }
 }

@@ -36,7 +36,7 @@ package enum RichTextXML {
                         )
                     )
                 )
-            case .markup:
+            case .comment, .processingInstruction:
                 continue
             }
         }

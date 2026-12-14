@@ -12,7 +12,11 @@ extension EPUB {
     /// - Parameters:
     ///   - resourceID: Manifest or resource ID used to find the target.
     public func xhtml(resourceID: String) throws -> XHTMLDocument {
-        try XHTMLDocument(data: resourceData(id: resourceID))
+        let data = try resourceData(id: resourceID)
+        if resourcesByID[resourceID]?.publicationMediaType == .html {
+            return try XHTMLDocument(data: PublicationXML(data: data, html: true).serialized())
+        }
+        return try XHTMLDocument(data: data)
     }
 
     public struct XHTMLDocument: Sendable {
@@ -76,7 +80,7 @@ extension EPUB {
                             text = ""
                         }
                         children.append(.element(BodyElement(element)))
-                    case .markup:
+                    case .comment, .processingInstruction:
                         break
                     }
                 }
@@ -311,7 +315,7 @@ extension EPUB {
                 <body>\(body)</body>
                 </html>
                 """
-            try self.init(data: Data(document.utf8))
+            try self.init(data: PublicationXML.encode(document))
         }
 
         static func markup(for blocks: [TextBlock], version: Version) throws -> String {
@@ -439,7 +443,9 @@ extension EPUB.Asset {
 extension EPUB {
     /// Reads a local XHTML document as portable reading blocks.
     public func blocks(in resourceID: String) throws -> [BookBlock] {
-        let root = try PublicationXML(data: resourceData(id: resourceID)).root
+        let root = try PublicationXML(
+            data: resourceData(id: resourceID), html: resourcesByID[resourceID]?.publicationMediaType == .html
+        ).root
         return (root.first(.body, in: XMLNamespace.xhtml) ?? root).bookBlocks()
     }
 }
