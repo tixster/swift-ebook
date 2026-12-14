@@ -101,19 +101,54 @@ public struct EBOOKMarkdown: Sendable {
         chapters = []
         var content: [Node] = []
         var label = fallbackTitle
+        var markers: [Node] = []
         for block in Markdown.Document(parsing: source, options: [.disableSmartOpts]).children {
             if let heading = block as? Heading, heading.level == 1 {
                 if !content.isEmpty { chapters.append(.init(title: label, content: content)) }
                 label = heading.plainText
                 content = []
             }
-            content += Self.markdownNodes(block)
+            let nodes = Self.markdownNodes(block)
+            if let paragraph = nodes.first?.element, paragraph.name == "p", !paragraph.children.isEmpty,
+                paragraph.children.allSatisfy({ $0.element?.isAnchor == true })
+            {
+                markers += paragraph.children
+                continue
+            }
+            content += markers
+            markers.removeAll()
+            content += nodes
         }
+        content += markers
         if !content.isEmpty { chapters.append(.init(title: label, content: content)) }
     }
 
     private static func markdownNodes(_ item: any Markup) -> [Node] {
-        let children = item.children.flatMap { markdownNodes($0) }
+        // Only recognize empty anchors with a single id attribute emitted by the writer.
+        // All other inline HTML remains literal text.
+        var children: [Node] = []
+        let prefix = "<a id=\""
+        let suffix = "\">"
+        var pending: String?
+        for child in item.children {
+            if let opening = pending {
+                pending = nil
+                if (child as? InlineHTML)?.rawHTML == "</a>" {
+                    let id = String(opening.dropFirst(prefix.count).dropLast(suffix.count))
+                    if PublicationXML.isNCName(id) {
+                        children.append(.element(.init("a", attributes: ["id": id])))
+                        continue
+                    }
+                }
+                children.append(.text(opening))
+            }
+            if let html = child as? InlineHTML, html.rawHTML.hasPrefix(prefix), html.rawHTML.hasSuffix(suffix) {
+                pending = html.rawHTML
+            } else {
+                children += markdownNodes(child)
+            }
+        }
+        if let pending { children.append(.text(pending)) }
         func tag(_ name: String, _ attributes: [String: String] = [:]) -> [Node] {
             [.element(.init(name, attributes: attributes, children: children))]
         }
@@ -154,8 +189,43 @@ public struct EBOOKMarkdown: Sendable {
         func escaped(_ text: String) -> String {
             text.map { "\\`*_[]<>#~|!".contains($0) ? "\\" + String($0) : String($0) }.joined()
         }
+        var leadingHeading = false
+        func anchor(_ e: Element) -> String {
+            guard let id = e.attributes["id"], PublicationXML.isNCName(id) else { return "" }
+            return "<a id=\"\(id)\"></a>"
+        }
         func render(_ node: Node) -> String {
-            guard let e = node.element else { return escaped(node.text) }
+            guard let e = node.element else {
+                let text = node.text
+                guard text.contains(where: { $0.isNewline || $0 == "\t" }) else { return escaped(text) }
+                let words = text.split(whereSeparator: { $0.isNewline || $0 == "\t" || $0 == " " })
+                guard !words.isEmpty else { return " " }
+                return (text.first?.isWhitespace == true ? " " : "") + escaped(words.joined(separator: " "))
+                    + (text.last?.isWhitespace == true ? " " : "")
+            }
+            let marker = anchor(e)
+            let value = renderElement(e)
+            if marker.isEmpty { return value }
+            return marker + (e.isBlock ? "\n\n" : "") + value
+        }
+        func blocks(_ nodes: [Node]) -> String {
+            var result = ""
+            for node in nodes {
+                let block = node.element?.isBlock == true || node.element?.isAnchor == true
+                if block && !result.isEmpty && !result.hasSuffix("\n\n") {
+                    result += "\n\n"
+                }
+                var value = render(node)
+                if result.isEmpty || result.hasSuffix("\n\n") {
+                    value = String(value.drop(while: { $0 == " " || $0 == "\t" }))
+                }
+                result += value
+                if node.element?.isAnchor == true { result += "\n\n" }
+            }
+            while result.last == " " { result.removeLast() }
+            return result
+        }
+        func renderElement(_ e: Element) -> String {
             let tag = e.name.lowercased()
             func nested(_ nodes: [Node]) -> String { nodes.map { render($0) }.joined() }
             func lines(_ text: String, prefix: String) -> String {
@@ -163,6 +233,9 @@ public struct EBOOKMarkdown: Sendable {
             }
             switch tag {
             case "script", "style", "head": return ""
+            case "div", "section", "article", "header", "main", "nav", "aside", "figure", "footer", "body":
+                let value = blocks(e.children)
+                return value.isEmpty || value.hasSuffix("\n\n") ? value : value + "\n\n"
             case "pre", "code":
                 let fence = String(
                     repeating: "`",
@@ -185,7 +258,8 @@ public struct EBOOKMarkdown: Sendable {
                 return e.elements.enumerated().map { index, child in
                     let marker =
                         tag == "ul" ? "- " : "\((0...999_999_999).contains(start) ? start + index : index + 1). "
-                    return marker + lines(nested(child.children), prefix: String(repeating: " ", count: marker.count))
+                    return marker + anchor(child)
+                        + lines(nested(child.children), prefix: String(repeating: " ", count: marker.count))
                 }.joined(separator: "\n") + "\n\n"
             case "img":
                 let src = e.attributes["src"] ?? ""
@@ -195,8 +269,13 @@ public struct EBOOKMarkdown: Sendable {
             let value = nested(e.children)
             switch tag {
             case "h1", "h2", "h3", "h4", "h5", "h6":
-                return String(repeating: "#", count: Int(tag.dropFirst()) ?? 1) + " " + value + "\n\n"
-            case "p", "div", "section", "figure", "figcaption": return value + "\n\n"
+                let level = tag == "h1" && !leadingHeading ? 2 : Int(tag.dropFirst()) ?? 1
+                leadingHeading = false
+                return String(repeating: "#", count: level) + " "
+                    + value.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n"
+            case "p", "figcaption":
+                let paragraph = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                return paragraph.isEmpty ? "" : paragraph + "\n\n"
             case "strong", "b": return "**" + value + "**"
             case "em", "i": return "*" + value + "*"
             case "del", "s": return "~~" + value + "~~"
@@ -215,13 +294,39 @@ public struct EBOOKMarkdown: Sendable {
             }
         }
         return chapters.map { doc in
-            let prefix =
-                !doc.includeTitleHeading
-                    || doc.content.first(where: { $0.element != nil || !$0.text.allSatisfy(\.isWhitespace) })?.element?
-                        .name
-                        == "h1"
-                ? "" : "# " + escaped(doc.title) + "\n\n"
-            return prefix + doc.content.map { render($0) }.joined().trimmingCharacters(in: .newlines)
+            leadingHeading = Self.startsWithHeading(doc.content)
+            let prefix = !doc.includeTitleHeading || leadingHeading ? "" : "# " + escaped(doc.title) + "\n\n"
+            return prefix + blocks(doc.content).trimmingCharacters(in: .newlines)
         }.joined(separator: "\n\n") + "\n"
+    }
+
+    private static func startsWithHeading(_ nodes: [Node]) -> Bool {
+        for node in nodes {
+            guard let e = node.element else {
+                if node.text.allSatisfy(\.isWhitespace) { continue }
+                return false
+            }
+            if e.isAnchor || ["script", "style", "head"].contains(e.name) { continue }
+            switch e.name {
+            case "section", "div", "article", "header", "main", "nav": return startsWithHeading(e.children)
+            default: return e.name == "h1"
+            }
+        }
+        return false
+    }
+}
+
+extension EBOOKMarkdown.Element {
+    fileprivate var isAnchor: Bool {
+        name == "a" && attributes["id"] != nil && attributes["href"] == nil && children.isEmpty
+    }
+
+    fileprivate var isBlock: Bool {
+        switch name {
+        case "div", "section", "article", "header", "main", "nav", "aside", "figure", "footer", "body",
+            "p", "figcaption", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "pre", "blockquote", "hr", "table":
+            true
+        default: false
+        }
     }
 }

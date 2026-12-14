@@ -82,6 +82,16 @@ struct Convert: ParsableCommand {
     @Option(help: "Destination format.") var to: OutputFormat?
     @Flag(help: "Write one Markdown file per chapter and relative images in a new directory.")
     var splitChapters = false
+    @Option(
+        help: "Markdown chapter boundaries: automatic, reading-order or table-of-contents.",
+        transform: { value in
+            guard let strategy = EBOOK.ChapterSplittingStrategy(rawValue: value) else {
+                throw ValidationError("Use automatic, reading-order or table-of-contents.")
+            }
+            return strategy
+        }
+    )
+    var chapterSplitting: EBOOK.ChapterSplittingStrategy?
     @Option(name: .shortAndLong, help: "Output path. Defaults to the input stem with the new extension.") var output:
         String?
     func run() throws {
@@ -90,7 +100,8 @@ struct Convert: ParsableCommand {
                 throw ValidationError("--split-chapters requires Markdown output.")
             }
             let directory = URL(fileURLWithPath: output ?? input.stem + "-markdown", isDirectory: true)
-            try printExport(EBOOK.convert(from: input.url, to: directory), path: directory.path)
+            try input.read().writeMarkdownDirectory(to: directory, splitting: chapterSplitting ?? .automatic)
+            print(directory.path)
             return
         }
         guard to != nil || output != nil else { throw ValidationError("Supply --to or --output.") }
@@ -101,7 +112,18 @@ struct Convert: ParsableCommand {
         if let to, format != to.format {
             throw ValidationError("Output extension conflicts with --to.")
         }
-        try printExport(EBOOK.convert(from: input.url, to: URL(fileURLWithPath: path)), path: path)
+        let destination = URL(fileURLWithPath: path)
+        if let chapterSplitting {
+            guard format == .markdown else { throw ValidationError("--chapter-splitting requires Markdown output.") }
+            let book = try input.read().resolvingResources()
+            try Data(book.markdown(splitting: chapterSplitting).utf8).write(
+                to: destination,
+                options: .withoutOverwriting
+            )
+            print(path)
+        } else {
+            try printExport(EBOOK.convert(from: input.url, to: destination), path: path)
+        }
     }
 }
 

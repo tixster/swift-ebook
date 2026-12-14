@@ -41,7 +41,9 @@ extension EbookConvertible {
 
     public func fb2() throws -> FB2 { try ebook().fb2() }
     public func cbz() throws -> CBZ { try ebook().cbz() }
-    public func markdown() throws -> EBOOKMarkdown { try ebook().ebookMarkdown() }
+    public func markdown(splitting strategy: EBOOK.ChapterSplittingStrategy = .automatic) throws -> EBOOKMarkdown {
+        try ebook().ebookMarkdown(splitting: strategy)
+    }
 
     public func convert(to format: EBOOK.Format) throws -> EBOOK.ConversionResult {
         try ebook().convert(to: format)
@@ -52,7 +54,10 @@ extension EbookConvertible {
         try ebook().export(to: url)
     }
 
-    public func writeMarkdownDirectory(to url: URL) throws {
-        try ebook().writeMarkdownDirectory(to: url)
+    public func writeMarkdownDirectory(
+        to url: URL,
+        splitting strategy: EBOOK.ChapterSplittingStrategy = .automatic
+    ) throws {
+        try ebook().writeMarkdownDirectory(to: url, splitting: strategy)
     }
 }

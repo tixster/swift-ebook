@@ -29,7 +29,11 @@ serialized bytes and conversion warnings.
 ## Exporting a Markdown directory
 
 Call `try book.writeMarkdownDirectory(to: directory)` with a new file URL.
-The exporter numbers linear chapters in reading order, writes their images
+Use `book.chapterGroups()` to preview how navigation and heading boundaries
+group linear documents. To keep one chapter per linear document, pass
+`splitting: .readingOrder` to `writeMarkdownDirectory` or `markdown`.
+Use `.tableOfContents` to group continuations up to the next navigation target.
+The exporter numbers chapters in reading order, writes their images
 under `images/`, and uses relative URLs in the Markdown. It keeps remote URLs
 external. The directory includes a versioned `metadata.json` and, when
 available, the cover image under `images/cover.<extension>`. Importing

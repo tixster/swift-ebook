@@ -5,8 +5,10 @@ Read and write chapter-oriented Markdown using the Swift Markdown parser.
 ## Overview
 
 Each top-level H1 starts a chapter. A preamble becomes its own chapter.
-The parser preserves straight quotes and literal dashes. Embedded HTML is
-treated as text. Use the chapter tree to edit markup before export.
+The parser preserves straight quotes and literal dashes. Empty anchors of
+the form `<a id="target"></a>` preserve internal link targets across chapters.
+Other embedded HTML is treated as text. Each chapter gets at most one
+top-level H1 when written. Additional H1 headings become H2 headings.
 
 ```swift
 import EBOOKMarkdown

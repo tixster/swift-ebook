@@ -90,11 +90,10 @@ extension EBOOK {
             importer.images[path] = book.coverData
         }
         for (index, chapter) in book.chapters.enumerated() {
-            if let file = chapter.sourceFilename, importer.destinations[file] == nil {
-                importer.destinations[file] = PublicationURL.href(for: ids[index] + ".xhtml")
-            }
+            importer.register(chapter, destination: PublicationURL.href(for: ids[index] + ".xhtml"))
         }
         for (index, chapter) in book.chapters.enumerated() {
+            importer.sourceFile = chapter.sourceFilename ?? ""
             let content = try chapter.content.map { try importer.convert($0) }
             self = try addingChapter(
                 Document(id: ids[index], title: chapter.title, language: language, content: content)
@@ -106,19 +105,21 @@ extension EBOOK {
     }
 
     /// Export the linear chapters as UTF-8 Markdown, embedding local images.
-    public func markdown() -> String { ebookMarkdown().markdown() }
+    public func markdown(splitting strategy: ChapterSplittingStrategy = .automatic) -> String {
+        ebookMarkdown(splitting: strategy).markdown()
+    }
 
-    public func ebookMarkdown() -> EBOOKMarkdown {
+    public func ebookMarkdown(splitting strategy: ChapterSplittingStrategy = .automatic) -> EBOOKMarkdown {
         var images: [String: String] = [:]
         for resource in resources where resource.mediaType.isImage {
             if case let .file(path, bytes) = resource.source {
                 images[path] = "data:\(resource.mediaType.rawValue);base64," + bytes.base64EncodedString()
             }
         }
-        let borders = ChapterTitleBorders(self)
+        let export = MarkdownExport(self, splitting: strategy, directory: false)
         var result = EBOOKMarkdown(
-            chapters: chapters.map { doc in
-                doc.markdownChapter(borders: borders) { src, base in
+            chapters: export.groups.map { group in
+                export.chapter(group) { src, base in
                     guard case let .local(file, _) = PublicationURL.linkDestination(src, relativeTo: base) else {
                         return src
                     }
@@ -135,14 +136,17 @@ extension EBOOK {
 
     /// Export linear chapters in reading order to a new directory. Identical images share one file.
     /// Local references must resolve. Remote URLs are retained without fetching them.
-    public func writeMarkdownDirectory(to directory: URL) throws {
+    public func writeMarkdownDirectory(
+        to directory: URL,
+        splitting strategy: ChapterSplittingStrategy = .automatic
+    ) throws {
         let manager = FileManager.default
         guard directory.isFileURL else { throw CocoaError(.fileWriteUnsupportedScheme) }
         guard !manager.fileExists(atPath: directory.path) else { throw CocoaError(.fileWriteFileExists) }
         let book = try resolvingResources()
         try book.validateOptimizationInputs()
-        let chapters = book.chapters
-        guard !chapters.isEmpty else { throw Failure.missingField("chapters") }
+        let export = MarkdownExport(book, splitting: strategy, directory: true)
+        guard !export.groups.isEmpty else { throw Failure.missingField("chapters") }
 
         // Build beside the destination so an unresolved image cannot leave a partial export.
         let staging = directory.deletingLastPathComponent().appendingPathComponent(
@@ -200,15 +204,9 @@ extension EBOOK {
             return name + fragment
         }
 
-        let width = max(3, String(chapters.count).count)
-        var filenames: [String: String] = [:]
-        for (index, chapter) in chapters.enumerated() {
-            filenames[chapter.path] = "chapter-" + number(index + 1, width: width) + ".md"
-        }
-        let borders = ChapterTitleBorders(book)
-        for chapter in chapters {
-            guard let filename = filenames[chapter.path] else { throw Failure.invalidDocument(chapter.id) }
-            let content = try chapter.markdownChapter(borders: borders, links: filenames, image: saveImage)
+        for group in export.groups {
+            guard let filename = export.filename(for: group[0]) else { throw Failure.invalidDocument(group[0].id) }
+            let content = try export.chapter(group, image: saveImage)
             let text = EBOOKMarkdown(chapters: [content]).markdown()
             try Data(text.utf8).write(to: staging.appendingPathComponent(filename), options: .withoutOverwriting)
         }
@@ -216,68 +214,27 @@ extension EBOOK {
     }
 }
 
-extension EBOOK.Document {
-    fileprivate func markdownChapter(
-        borders: ChapterTitleBorders,
-        links: [String: String] = [:],
-        image: (String, String) throws -> String
-    ) rethrows -> EBOOKMarkdown.Chapter {
-        func resolveBase(_ href: String?, from parent: String) -> String {
-            guard let href,
-                case let .local(base, _) = PublicationURL.linkDestination(
-                    href,
-                    relativeTo: parent,
-                    allowDirectory: true
-                )
-            else { return parent }
-            return base
-        }
-        let base = resolveBase(
-            root[child: .head]?.elements.first(where: { $0.localName == "base" })?.attributes["href"],
-            from: path
-        )
-        func convert(_ node: EBOOK.Node, parent: String) throws -> EBOOKMarkdown.Node {
-            guard let e = node.element else { return .text(node.text) }
-            let base = resolveBase(e.attributes["xml:base"], from: parent)
-            var attributes = e.attributes
-            if e.localName == "img" || e.localName == "image" {
-                if let src = attributes["src"] ?? attributes["href"] ?? attributes["xlink:href"] {
-                    attributes["src"] = try image(src, base)
-                }
-                return .element(.init("img", attributes: attributes))
-            }
-            if e.localName == "a", let href = attributes["href"], !href.hasPrefix("#"),
-                case let .local(target, fragment) = PublicationURL.linkDestination(href, relativeTo: base),
-                let filename = links[target]
-            {
-                attributes["href"] = filename + (fragment.map(fragmentHref) ?? "")
-            }
-            return .element(
-                .init(
-                    e.localName,
-                    attributes: attributes,
-                    children: try e.children.map { try convert($0, parent: base) }
-                )
-            )
-        }
-        let bodyBase = resolveBase(root[child: .body]?.attributes["xml:base"], from: base)
-        var chapter = EBOOKMarkdown.Chapter(
-            title: title,
-            content: try content.map { try convert($0, parent: bodyBase) }
-        )
-        if borders.applies(to: self), let index = content.firstIndex(where: { $0.element != nil }) {
-            chapter.content.insert(.element(.init("hr")), at: index + 1)
-        }
-        chapter.id = id
-        return chapter
-    }
-}
-
 private struct MarkdownImport {
     let directory: URL?
     var images: [String: Data]
     var limits: ReadingLimits
+    var sourceFile = ""
     var destinations: [String: String] = [:]
+    var anchors: [String: [String: String]] = [:]
+
+    mutating func register(_ chapter: EBOOKMarkdown.Chapter, destination: String) {
+        let file = chapter.sourceFilename ?? ""
+        if destinations[file] == nil { destinations[file] = destination }
+        func visit(_ nodes: [EBOOKMarkdown.Node]) {
+            for case let .element(element) in nodes {
+                if let id = element.attributes["id"] {
+                    anchors[file, default: [:]][id] = destination
+                }
+                visit(element.children)
+            }
+        }
+        visit(chapter.content)
+    }
 
     mutating func convert(_ node: EBOOKMarkdown.Node) throws -> EBOOK.Node {
         switch node {
@@ -285,13 +242,17 @@ private struct MarkdownImport {
         case let .element(element):
             var attributes = element.attributes
             if element.name == "img", let src = attributes["src"], let bytes = try imageData(src) {
-                return .image(data: bytes, alternativeText: attributes["alt"] ?? "")
+                attributes["src"] = nil
+                return .image(data: bytes, alternativeText: attributes["alt"] ?? "", attributes: attributes)
             }
             if element.name == "a", let href = attributes["href"],
-                case let .local(file, fragment) = PublicationURL.linkDestination(href, relativeTo: "_"),
-                let target = destinations[file]
+                case let .local(path, fragment) = PublicationURL.linkDestination(href, relativeTo: "_")
             {
-                attributes["href"] = target + (fragment.map(fragmentHref) ?? "")
+                let file = href.hasPrefix("#") ? sourceFile : path
+                let owner = fragment.flatMap { anchors[file]?[$0] }
+                if let target = owner ?? (href.hasPrefix("#") ? nil : destinations[file]) {
+                    attributes["href"] = target + (fragment.map(fragmentHref) ?? "")
+                }
             }
             let children = try element.children.map { try convert($0) }
             return .element(.init(element.name, attributes: attributes, children: children))

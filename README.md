@@ -201,7 +201,28 @@ chapter references it. Both `EBOOK(contentsOf:)` and `EBOOKMarkdown(directory:)`
 read this file automatically. An explicit import language overrides the
 primary language. Export to a single Markdown file omits the JSON.
 
-Each linear reading-order document becomes one numbered file. Image links
+By default, both Markdown outputs group consecutive documents by the table of
+contents. Illustrations and text continuations stay with their chapter. A new
+leading H1, a navigation page or a fixed-layout page also starts a section.
+Without usable navigation, each linear document stays separate. Referenced
+supplementary notes are appended with their return links.
+
+Use `book.chapterGroups()` to inspect the groups. The same strategy works
+with `try epub.markdown(splitting: .readingOrder)` and
+`try epub.writeMarkdownDirectory(to: directory, splitting: .tableOfContents)`.
+
+| Swift strategy | CLI `--chapter-splitting` | Chapter boundaries |
+| --- | --- | --- |
+| `.automatic` | `automatic` | Navigation and independent sections (default) |
+| `.readingOrder` | `reading-order` | One per linear document |
+| `.tableOfContents` | `table-of-contents` | Documents targeted by the table of contents |
+
+Each group becomes one numbered file or one H1 in the combined file.
+A document is never split at internal anchors. Links use relative filenames
+and explicit anchors, or just anchors in a single file. A missing fragment
+in an exported document falls back to the start of that document.
+
+Image links
 such as `![Map](<images/image-001.png>)` stay relative to that file. Local and
 inline images with identical bytes share a file. Remote URLs stay external.
 A missing local image stops export before publishing the directory. Omit
